@@ -63,11 +63,13 @@ jobs:
 
   macos:
     name: macOS 包（arm64）
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
       # macOS runner 自带 bash 3.2，正好验证脚本没用 bash 4+ 语法。
+      # 用 macos-13（Intel）：免费计划下 macos-14（arm64）runner 不一定可用，
+      # 这里只做语法检查与纯 Python 打包，与 runner 架构无关。
       - name: bash 3.2 语法检查
         run: |
           set -e

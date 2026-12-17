@@ -12,6 +12,13 @@ import sys
 import hashlib
 import zipfile
 
+# CI 的 Windows runner 默认 stdout 是 cp1252，打印中文会 UnicodeEncodeError
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = "dsh-purge-install-kit"
 OUT_DIR = ROOT

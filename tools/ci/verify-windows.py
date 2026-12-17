@@ -6,6 +6,13 @@ import re
 import sys
 import zipfile
 
+# CI 的 Windows runner 默认 stdout 是 cp1252，打印中文会 UnicodeEncodeError
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 REQUIRED = [
     "一键安装.bat",
     "卸载.bat",
