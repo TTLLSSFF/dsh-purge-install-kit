@@ -1,5 +1,8 @@
 # dsh-purge 一键安装包（Windows + macOS）
 
+[![build-install-kits](https://github.com/TTLLSSFF/dsh-purge-install-kit/actions/workflows/build.yml/badge.svg)](https://github.com/TTLLSSFF/dsh-purge-install-kit/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/TTLLSSFF/dsh-purge-install-kit?include_prereleases&label=release)](https://github.com/TTLLSSFF/dsh-purge-install-kit/releases)
+
 给 DeepSeek Harness 桌面版装 [dsh-purge-community](https://www.npmjs.com/package/dsh-purge-community) 的可分发包：
 **Windows 双击 `.bat`、macOS（Apple Silicon）双击 `.command`**，自动完成「找 DSH → 装插件 → 解包 app.asar → 打宿主补丁 → 换包 → 启动」。
 
@@ -15,7 +18,7 @@
 | macOS Apple Silicon | `dsh-purge-install-kit-macos-arm64.zip`（或 `.tar.gz`） | `一键安装.command` |
 | 两端整合 | `dsh-purge-install-kit-all.zip` | `Windows/` 或 `macOS-arm64/` |
 
-Release 页面附带 `SHA256SUMS.txt`。
+Release 页面（[releases](https://github.com/TTLLSSFF/dsh-purge-install-kit/releases)）附带 `SHA256SUMS.txt`；每次 push 的构建产物在 Actions 的 artifacts 里。
 
 ## 仓库结构
 
