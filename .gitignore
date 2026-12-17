@@ -18,3 +18,7 @@ desktop.ini
 # Python
 __pycache__/
 *.pyc
+
+# 临时校验目录
+/.relcheck/
+/.gitverifylocal/
