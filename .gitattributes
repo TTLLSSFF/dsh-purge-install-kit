@@ -1,0 +1,39 @@
+# 行尾策略：Linux/macOS 侧脚本必须 LF，Windows 批处理必须 CRLF。
+# 不写这个文件时，Windows 上的 core.autocrlf 会把 .sh/.command 检出成 CRLF，
+# shebang 变成 "/bin/bash^M"，mac 上双击即报 "bad interpreter"。
+
+* text=auto eol=lf
+
+# Windows 分发链路：cmd 按 936 解析批处理，CRLF 是硬要求
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+*.ps1      text eol=crlf
+*.txt      text eol=crlf
+
+# macOS / 跨平台脚本与源码
+*.sh       text eol=lf
+*.command  text eol=lf
+*.mjs      text eol=lf
+*.js       text eol=lf
+*.py       text eol=lf
+*.md       text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.json     text eol=lf
+
+# 载荷按字节存（npm 包内容不允许被 Git 改写）
+tools/pkg/**             -text
+macos-arm64/tools/pkg/** -text
+
+# 二进制
+*.tgz      binary
+*.zip      binary
+*.tar.gz   binary
+*.node     binary
+*.exe      binary
+*.png      binary
+*.jpg      binary
+*.ico      binary
+
+# macOS 的说明是 UTF-8 + LF，不受上面 *.txt 规则影响
+macos-arm64/说明.txt text eol=lf

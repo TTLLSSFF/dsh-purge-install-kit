@@ -1,0 +1,157 @@
+name: build-install-kits
+
+# 两端一键安装包 + 跨平台整合包
+#   push / PR      → 构建并校验，产物在 Actions artifacts
+#   tag v*         → 额外发布 GitHub Release（三个包 + SHA256SUMS.txt）
+#   workflow_dispatch → 手动跑一次
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows 包
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 2026-12-16 事故：bat 存成 UTF-8，cmd 按 936 解析，整行语句破碎。
+      - name: 编码守卫（bat/cmd/txt 必须 GBK + CRLF）
+        run: python tools/ci/check-encoding.py
+
+      - name: PowerShell 语法检查
+        shell: pwsh
+        run: |
+          $bad = @()
+          Get-ChildItem tools -Filter *.ps1 -Recurse | ForEach-Object {
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errs) | Out-Null
+            if ($errs -and $errs.Count -gt 0) {
+              $bad += $_.FullName
+              $errs | ForEach-Object { Write-Host "  $($_.Extent.StartLineNumber): $($_.Message)" }
+            }
+          }
+          if ($bad.Count -gt 0) { Write-Host "语法错误: $($bad -join ', ')"; exit 1 }
+          Write-Host "PowerShell 语法通过"
+
+      - name: 打包
+        run: python tools/pack-windows.py --out dist
+
+      - name: 校验（必需文件 / 无运行时产物 / 无本机路径）
+        run: python tools/ci/verify-windows.py dist/dsh-purge-install-kit.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-kit
+          path: dist/dsh-purge-install-kit.zip
+          retention-days: 7
+
+  macos:
+    name: macOS 包（arm64）
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      # macOS runner 自带 bash 3.2，正好验证脚本没用 bash 4+ 语法。
+      - name: bash 3.2 语法检查
+        run: |
+          set -e
+          for f in macos-arm64/tools/*.sh macos-arm64/*.command; do
+            echo "check $f"
+            /bin/bash -n "$f"
+          done
+
+      - name: 脚本冒烟（找不到 app 时应干净退出 1）
+        run: |
+          set +e
+          ./macos-arm64/tools/setup.sh --app "/nonexistent/DeepSeek Harness.app" > /tmp/smoke.txt 2>&1
+          rc=$?
+          cat /tmp/smoke.txt
+          test "$rc" -eq 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 打包（zip 写 0755，tar.gz 保留权限）
+        run: python3 tools/pack-macos.py --out dist
+
+      - name: 校验（执行位 / 编码 / 必需文件）
+        run: python3 tools/ci/verify-macos.py dist/dsh-purge-install-kit-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-kit
+          path: |
+            dist/dsh-purge-install-kit-macos-arm64.zip
+            dist/dsh-purge-install-kit-macos-arm64.tar.gz
+          retention-days: 7
+
+  bundle:
+    name: 整合包
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 不用 artifact 传包再解压：上传/下载会丢掉 unix 权限位，
+      # 这里在 Linux 上直接从源码重打两端，权限位由 pack 脚本自己写。
+      - name: 重打两端
+        run: |
+          python tools/pack-windows.py --out dist
+          python tools/pack-macos.py --out dist
+
+      - name: 合成跨平台整合包
+        run: |
+          python tools/pack-all.py \
+            --windows dist/dsh-purge-install-kit.zip \
+            --macos dist/dsh-purge-install-kit-macos-arm64.zip \
+            --out dist
+
+      - name: 生成 SHA256SUMS.txt
+        run: python tools/ci/sums.py dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: install-kits-all
+          path: dist/*
+          retention-days: 7
+
+      - name: 发布 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            dsh-purge 一键安装包（插件 v1.7.22，适配 DSH 0.3.0-rc.2）
+
+            | 包 | 说明 |
+            |---|---|
+            | `dsh-purge-install-kit.zip` | Windows（双击 `一键安装.bat`） |
+            | `dsh-purge-install-kit-macos-arm64.zip` / `.tar.gz` | macOS Apple Silicon（双击 `一键安装.command`） |
+            | `dsh-purge-install-kit-all.zip` | 两端整合包，解压后按系统进对应目录 |
+
+            校验值见 `SHA256SUMS.txt`。
+
+            macOS 首次运行：右键 → 打开，或 `xattr -dr com.apple.quarantine .`；
+            装在 `/Applications` 时会提示输入登录密码（脚本需要改 app 内部文件并重签）。

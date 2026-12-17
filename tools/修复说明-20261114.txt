@@ -1,0 +1,91 @@
+【历史记录】本文件对应 v2（当时载荷 1.6.101）；当前包载荷为 1.7.14，见 README.txt 与 修复说明-20261115.txt。
+============================================================
+dsh-purge 一键安装包 · 第二版修复说明（2026-11-14）
+====================================================
+这份文件对应 dsh-purge-install-kit 第二版（21:4x 打包），相对 20:36 的首次成品，
+逐项修掉了审查中发现的全部问题。插件载荷（pkg\plugin-copy 与 pkg\*.tgz）一个字节没动。
+
+一、修了什么
+------------
+[P0-1] 安装完成后 DSH 不会自动启动（致命，已修）
+  旧：所有入口都 set "ELECTRON_RUN_AS_NODE=1" 去跑 register-bundle.mjs / apply-driver.mjs，
+      但从未清除；最后一行 start "" "DeepSeek Harness.exe" 继承该变量，exe 变成 node 跑
+      （没有脚本参数 -> 不创建窗口），用户以为安装失败。
+  新：启动前统一清理
+      bat：set "ELECTRON_RUN_AS_NODE="
+      ps1：Remove-Item Env:ELECTRON_RUN_AS_NODE
+  改动点（行号为新文件）：
+      一键安装-自动定位版.bat   line 28 设置 / line 85 清空 / line 87 启动
+      卸载还原.bat               line 26 / line 58 / line 59
+      setup.ps1                  line 214 / line 240 / line 242
+      uninstall.ps1              line 116 / line 141 / line 143
+
+[P0-2] 补丁失败判定过严，换宿主就误报"补丁应用失败"（已修）
+  旧：apply-driver.mjs 只认 applied / already / skipped / missing_file / disabled，
+      把插件自己视为 soft 的 na、optional|layoutSoft 补丁的 pattern_not_found 算成 failed，
+      然后 exit 1，launcher 判定失败并拒绝换包（补丁写了但不生效）。
+  新：直接调用插件导出的 core.isPatchResultSoftOk()（lib/core/verify.mjs 同一函数，
+      面板口径一致），失败时打印 #id(状态) 清单：
+        [3/6] 补丁: applied=68 already=9 soft=11 failed=0
+        APPLY-DONE applied=68 already=9 soft=11
+
+[P2-1] 老 bat 覆盖式复制改为"先删旧目录再整份复制"，升级不再残留旧版模块。
+[P2-2] 卸载补做清理：local-plugins\dsh-purge-community-*.tgz、
+       resources\app.dshpurge-prev / app.dshpurge-next；
+       node_modules\yaml 有意保留（可能被其他插件共用），输出里有说明。
+[P2-3] bat 里的 %PROFILE% 改名 %PROFILE_DIR%，不再覆盖同名环境变量。
+[P2-4] 删除两个真正重复的文件（与不带后缀版 SHA256 完全相同）：
+       一键安装-修复版.bat、卸载还原-修复版.bat。
+       一键安装.bat 保留为转发入口（call 自动定位版），老名字照样能用。
+[P2-5] start-install.cmd / start-uninstall.cmd 统一 CRLF（仍是单行 ASCII）。
+[P2-6] README 修正两处与实现不符：
+       换包发生在 driver 退出之后（Electron 自己持 asar 句柄会 EBUSY）；
+       备份名是 app.asar.bak-<5 位随机数>，不是时间戳。
+[P2-7] 压缩包结构由两层改为一层：解压后直接是 dsh-purge-install-kit\。
+
+二、验证（本机 Windows 11 x64，全部实跑，不是静态检查）
+--------------------------------------------------------
+1) 隔离副本全流程安装（setup.ps1 -DshDir <隔离目录> -SkipHostProcess -NoPause，
+   DSH_HOME 指向隔离目录，DSH_BASE 钉住隔离宿主，不会碰真实安装）
+   - 结果：退出码 0，耗时 395.7 秒
+   - 补丁：applied=68 already=9 soft=11 failed=0（#45 applied）
+   - 解包：resources\app 21783 个文件，version=0.2.2-rc.3
+   - 换包：app.asar -> app.asar.bak-19640
+   （与首版 README 记录的 68/9/11/0 完全一致，说明改动没有破坏安装结果）
+
+2) P0 修复的运行时证明（用同一份隔离 exe 跑探针脚本）
+   - 带 ELECTRON_RUN_AS_NODE=1：探针脚本被执行 -> 说明 exe 确实按 node 跑（旧包的症状）
+   - 清除该变量后：探针脚本没有执行，进程存活 8 秒（GUI 正常启动）
+   -> 修复有效：只有清空变量后才会走 GUI。
+
+3) 卸载全流程（uninstall.ps1，隔离目录）
+   - 退出码 0；app.asar 恢复 209021953 字节；resources\app 已删；
+     bundle 注册移除；profile 插件副本移除；local-plugins tgz 已删；
+     app.dshpurge-prev / app.dshpurge-next 已清理；yaml 保留并提示。
+
+4) bat 控制流自测（taskkill / start 换成 echo，避免动到正在运行的 DSH）
+   - 顺序、中文提示、参数传递全部正常，退出码 0；
+   - 离线复制结果：插件 347 个文件 + yaml 233 个文件 + tgz 已就位；
+   - 启动行打印 ELECTRON_RUN_AS_NODE=[]（已清空）；
+   - 一键安装.bat 转发参数正确（含带空格的路径）。
+
+5) 静态检查
+   - 7 个 .ps1：PowerShell 解析 0 错误
+   - 3 个 .mjs：宿主 node v24 --check 通过
+   - 全部 .bat：UTF-8 无 BOM + CRLF；ps1：UTF-8 带 BOM
+   - grep 断言：每个启动 DSH 的行之前都存在清空语句；无 %PROFILE% 残留；无 -修复版 文件
+
+三、仍然保持不变的既有事实
+--------------------------
+- 插件 tgz SHA256 = F6D26CD6342D83559C47985903EED13DC73E37DF5F387124F92A5BD9AC4AA880
+- pkg\plugin-copy 与 tgz 内 347 个文件逐字节一致，也与官方 1.6.101 一致
+- 历史修复仍在：apply-driver 先设 DSH_BASE 再 applyPatchesAllHosts；
+  app.asar 由 launcher 在 driver 退出后改名（不在 driver 内 rename）；
+  official-installer-launch.jsw 已含 %DSH_UPDATE_WORKER% 展开 + -ExecutionPolicy Bypass
+
+四、已知限制（不是本次能改的）
+------------------------------
+- 解包要写 2 万多个小文件，杀软实时扫描会显著拖慢（首装 3-10 分钟属正常）。
+- DSH 官方自动更新会把 app.asar 塞回来，补丁失效；更新后重跑一次安装。
+- 插件包内的 README.zh-CN.md 与 README.md 内容相同（上游包自带，为避免破坏
+  "与官方 1.6.101 逐字节一致"的属性，本包不改载荷）。

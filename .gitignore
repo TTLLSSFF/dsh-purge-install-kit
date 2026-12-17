@@ -1,0 +1,19 @@
+# 构建产物（只忽略仓库根目录的，别误伤载荷里的 yaml/dist、pnpm/dist）
+/dist/
+/*.zip
+/*.tar.gz
+/*.sha256.txt
+
+# 运行时产物（含本机绝对路径 / 用户名，绝不入包、不入库）
+install-log.txt
+自检结果.txt
+swap-log.txt
+
+# 平台垃圾
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+__pycache__/
+*.pyc

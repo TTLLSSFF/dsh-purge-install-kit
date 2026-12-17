@@ -1,0 +1,73 @@
+============================================================
+  dsh-purge 一键安装 · macOS（Apple Silicon / M 系列）
+  v1.7.22 · 适配 DSH 0.3.0-rc.2（兼容 0.2.2-rc.x）
+============================================================
+
+【这是什么】
+  给 DeepSeek Harness 桌面版（macOS 版）装 dsh-purge 插件，并把宿主补丁写进
+  app 内部，让提示词注入/权限净化/Purge 面板真正生效。装完打开 DSH 就有面板，
+  不需要再点任何「应用」按钮。
+
+【装之前】
+  · 只需要 macOS 版 DeepSeek Harness 桌面版（官网 .dmg 装的 .app），
+    不需要单独装 Node.js（脚本用 app 自带的 Electron 跑 node 代码）。
+  · 本包面向 Apple Silicon（arm64，M1/M2/M3/M4）。Intel 机器不适用。
+  · 安装会关掉正在运行的 DSH，请先保存对话。
+
+【怎么装】
+  1) 双击「一键安装.command」
+     · 如果系统提示「无法打开，因为无法验证开发者」：
+       右键点它 → 打开 → 再点「打开」；
+       或在「终端」里执行： xattr -dr com.apple.quarantine .
+     · 如果双击没反应（zip 解压丢了执行权限）：
+       打开「终端」，cd 到本目录，执行：
+         chmod +x *.command tools/*.sh
+         ./一键安装.command
+  2) 全程约 3-10 分钟，不要关窗口；结束后 DSH 会自动打开。
+  3) 验证：在 DSH 里让 AI 运行 purge_status，补丁应显示 applied。
+
+  装在 /Applications 的 app 归 root 所有，脚本会自动提权（在终端里输入你的
+  登录密码）。装在 ~/Applications 时不需要密码。
+
+【装了什么（可逆）】
+  · 插件副本 → ~/.dsh/profiles/desktop/node_modules/dsh-purge-community
+  · 插件 tgz  → ~/.dsh/local-plugins/
+  · 在 profile 的 package.json 里登记 bundle（dsh-purge-community）
+  · 把 app 里的 Contents/Resources/app.asar 解包成 Contents/Resources/app
+    并写入全部宿主补丁；原 app.asar 改名为 app.asar.bak-<5位数字>
+  · 改过 Resources 后做一次 ad-hoc 重签（codesign --force --sign -），
+    否则 macOS 可能拒绝启动被改过内容的 app
+  · 原提示词相关文件不动；prompt-inject.md 是用户文件，卸载也不删
+
+【卸载 / 还原】
+  双击「卸载.command」：删掉解包目录、把 app.asar.bak-* 改回 app.asar、
+  移除插件注册与副本、重签、重启。DSH 回到原版。
+
+【DSH 自动更新之后】
+  官方更新会重新封 app.asar，之前解包出来的 resources/app 不再被加载，
+  补丁看起来"失效"。这时双击「换包并重启.command」即可（不重装插件）。
+
+【常见问题】
+  · 提示「DSH 已损坏，无法打开」：ad-hoc 重签没做或失败。手动执行：
+      sudo codesign --force --deep --sign - "/Applications/DeepSeek Harness.app"
+      xattr -dr com.apple.quarantine "/Applications/DeepSeek Harness.app"
+  · 找不到 DSH：把 app 拖到 /Applications，或用参数指定：
+      ./tools/setup.sh --app "/你的路径/DeepSeek Harness.app"
+  · 想看能不能装：双击「自检.command」，把 自检结果.txt 发回。
+  · 出错：把窗口内容 + install-log.txt 发回。
+
+【排错用】
+  tools/setup.sh        安装主脚本（--dry-run 只打印计划）
+  tools/uninstall.sh    卸载还原
+  tools/selfcheck.sh    只读自检
+  tools/swap-asar.sh    官方更新后换包
+  tools/apply-driver.mjs  解包 + 打补丁（由 setup.sh 调用）
+  tools/pkg/            插件副本、tgz、pnpm 运行时载荷
+
+【说明】
+  · 这套脚本在 macOS 真机上未做端到端验证（打包机是 Windows）。
+    逻辑与已验证的 Windows 版一一对应；macOS 特有的部分（定位 .app、
+    osascript 退出、ad-hoc 重签、quarantine 清理、app/runtime 符号链接）
+    都写了失败兜底与手动命令。
+  · 分发包内所有文本为 UTF-8 + LF；脚本兼容 macOS 自带 bash 3.2。
+============================================================

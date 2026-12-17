@@ -1,0 +1,40 @@
+修复说明（2026-11-15 · v3 + v4）
+================================
+v4 变更（相对 v3）：插件载荷从 1.6.101 换成官方 v1.7.14 tgz，
+  pkg\plugin-copy 由该 tgz 解出（357 文件），setup.ps1 / 一键安装-自动定位版.bat 里的
+  tgz 文件名同步改为 dsh-purge-community-1.7.14.tgz。其余逻辑不变。
+  实测结果见 安装验证.txt。
+
+v3 变更：
+一、运行时自愈（pkg\runtime-min）
+  背景：DSH 0.2.2-rc.x 的桌面 CLI 用 resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs
+  跑 pnpm；有的机器升级到 rc.3 后 resources\runtime 是空的，装/更新插件会报
+    Desktop runtime repair failed: Official pnpm entry missing under: ...\resources\runtime
+  并连带"回滚失败"。
+  做法：
+  - 把官方 rc.3 安装器里的 pnpm 11.28.5（含 bin 启动 shim、runtime\cli、versions.json）
+    抽成 pkg\runtime-min（453 文件 / 20.5MB），不带 dependencies\node(89MB) 和 python(146MB)。
+  - setup.ps1 新增 [0.5/6]：检查 pnpm 入口，缺就合并复制补齐；读对方
+    app\dsh\desktop-runtime.json 的 pnpmVersion，版本不同只提示不阻断。
+  - 换包后补 resources\app\runtime -> resources\runtime 的 junction（等价插件自带修复）。
+二、安装前自检：先跑我-自检.bat / selfcheck.ps1（只读，输出 自检结果.txt）
+  [1] DSH 目录与版本 [2] runtime/pnpm 入口与声明版本 [3] 宿主形态与 asar 备份
+  [4] 目录可写性 [5] profile 与已装版本 [6] 磁盘 [7] 结论
+
+沿用 v2 的修复（未改动）：
+- 6 处启动前清空 ELECTRON_RUN_AS_NODE（否则装完 DSH 不弹窗）
+- 补丁失败判定改用插件导出 isPatchResultSoftOk（na / pattern_not_found 不再误判）
+- bat 先删旧目录再复制；%PROFILE% 改名 %PROFILE_DIR%
+- app.asar 由 launcher 在 driver 退出后改名（Electron 自持句柄会 EBUSY）
+- 删两个重复 bat；cmd 统一 CRLF；zip 单层目录
+【v6（2026-11-16）】载荷升级到 v1.7.20（官方 tgz，367 文件，SHA256 7A1F102E…F43B084）。
+其余与 v5 相同；实测见 安装验证.txt。
+【v7（2026-11-19）】载荷升级到 v1.7.20（官方 tgz，369 文件，SHA256 5B3D66E8…6B45A）；
+包结构改极简：顶层只剩 一键安装.bat / 卸载.bat / 说明.txt，其余进 tools\；
+setup.ps1 / uninstall.ps1 新增 -KitRoot 参数以适配 tools\ 布局；实测见 安装验证.txt。
+【v8（2026-11-20）】载荷升级到 v1.7.21：适配 DSH Desktop 0.2.2-rc.5。
+- 0.2.2-rc.5 纳入 QUALIFIED_HOST_VERSIONS 与 dshReleases（compatible）；rc.4 显式 unknown。
+- 本机 0.2.2-rc.5 实测：diagnose 88 条目标文件零漂移；selfcheck 25 层全绿；补丁 75/75 applied。
+- 面板版本号同步 1.7.21；README / AGENTS / compatibility / DSH-STORE 与 1.7.21 发行说明同步。
+- setup.ps1 载荷文件名、一键安装.bat 官方安装包 URL 一并指向 rc.5。
+- 实测见 安装验证.txt。

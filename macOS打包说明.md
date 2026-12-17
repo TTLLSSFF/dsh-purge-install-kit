@@ -1,0 +1,85 @@
+# macOS（Apple Silicon）分发包 · 构建与验证记录
+
+产物（工作区根目录）：
+
+| 文件 | 大小 | SHA256 |
+|---|---|---|
+| `dsh-purge-install-kit-macos-arm64.zip` | 9,876,667 B | `75cf31535490f4388add940da062d6f57ebb7354bb50b40f2e1a7b7a9c13f447` |
+| `dsh-purge-install-kit-macos-arm64.tar.gz` | 9,239,559 B | `cb2526e0e24fc7b9c58807a3192cae0f3ada4702744efecea79ca8c536acc1a8` |
+
+源目录：`macos-arm64/`（1056 条目）。重打：`python tools/pack-macos.py`。
+
+## 包内结构
+
+```
+dsh-purge-install-kit-macos-arm64/
+  一键安装.command        双击 → tools/setup.sh
+  自检.command            双击 → tools/selfcheck.sh（只读）
+  换包并重启.command      双击 → tools/swap-asar.sh（官方更新后用）
+  卸载.command            双击 → tools/uninstall.sh
+  说明.txt                UTF-8 + LF
+  tools/
+    lib.sh                公共函数（找 app、退出、提权、属主归还）
+    setup.sh              安装主脚本（7 步）
+    uninstall.sh          卸载还原
+    selfcheck.sh          只读自检
+    swap-asar.sh          官方更新后换包
+    apply-driver.mjs      解包 asar + 打补丁（mac 适配版）
+    register-bundle.mjs / unregister-bundle.mjs
+    pkg/
+      dsh-purge-community-1.7.22.tgz
+      plugin-copy/{dsh-purge-community,yaml}
+      runtime-min/primary-runtime/dependencies/pnpm   （纯 JS，仅 pnpm）
+```
+
+## 与 Windows 版的对应
+
+| Windows | macOS | 差异 |
+|---|---|---|
+| `一键安装.bat` (chcp 936) | `一键安装.command` | 无代码页问题；UTF-8 + LF |
+| `setup.ps1` | `tools/setup.sh` | 注册表/快捷方式定位 → `.app` + Spotlight |
+| `taskkill` | `osascript quit` + `pkill -f <exe>` | 先优雅退出，12 秒后强杀 |
+| `Start-Process exe` (node 模式) | `ELECTRON_RUN_AS_NODE=1 "$EXE"` | 同一机制 |
+| `%USERPROFILE%\.dsh` | `~/.dsh`（回退 `~/Library/Application Support/DeepSeek Harness/dsh-home`） | `apply-driver.mjs` 用 `os.homedir()` |
+| `Move-Item app.asar` | `mv app.asar app.asar.bak-<5位>` | 同样在 node 进程退出后做 |
+| 免签名 | `codesign --force --sign - --preserve-metadata=entitlements,flags,runtime` | 改过 Resources 必须 ad-hoc 重签，否则可能被 Gatekeeper 拒启 |
+| Junction `app\runtime` | `ln -s ../runtime` | 同一目的：桌面 CLI 找到 pnpm |
+| 管理员身份运行 | 自动 `sudo env HOME=... ORIG_USER=...` 重跑 | 不用 `sudo -E`（env_reset 可能拒绝） |
+| — | `xattr -dr com.apple.quarantine` | 清掉下载标记，避免改完内容被拦 |
+
+## 已验证（本机 Windows + 命令 shim 模拟 macOS）
+
+- 全部 8 个 shell 脚本 `bash -n` 通过；3 个 `.mjs` `node --check` 通过。
+- 用假的 `DeepSeek Harness.app` 树（`Contents/{MacOS,Resources,Info.plist}`）+ mac 命令 shim 跑通：
+  - `setup.sh --dry-run` 退出 0，计划输出正确；
+  - `setup.sh` 完整流程：补齐 runtime pnpm → 跳过退出 → 复制插件 → 注册 bundle 成功 → 调 driver（因平台不是 darwin，在定位宿主处按预期失败，退出码 1，错误信息清晰）；
+  - `selfcheck.sh` 输出 8 段报告并写 `自检结果.txt`；
+  - `uninstall.sh --skip-host-process` 正确移除注册与插件、走签名分支并退出 0。
+- 分发包校验：
+  - 1056 条目，所有 `.command` / `.sh` 的 unix 权限位为 `0755`（zip 里写 `external_attr`，Archive Utility 解压会恢复执行位）；
+  - 所有脚本 UTF-8 无 BOM、LF；zip 条目全部带 UTF-8 文件名标志；
+  - 全包搜索 `15613`、`C:\Users`、`D:\Files`、`AppData\Local\Programs` 均 0 命中；
+  - 包内无 `install-log.txt`；pnpm 载荷已剔除 `.exe/.cmd/.bat/.ps1` 与 `win32-x64` 原生模块。
+
+## 未验证（必须真机确认）
+
+这台打包机是 Windows，没有 macOS 真机，以下只在代码层面对齐、未端到端跑过：
+
+1. 官方 macOS 版 `DeepSeek Harness.app` 的 `Contents/Resources` 是否也是 `app.asar` + `app/` 结构（插件按 `app.asar` 优先、`app` 次之探测，两者都支持）。
+2. `osascript` 退出与 `pkill -f <exe>` 的匹配（按完整主可执行路径，理论上不会误杀）。
+3. ad-hoc 重签是否足以让改过 `Resources` 的官方 app 正常启动（失败时脚本会回退 `--deep`，再失败给出手动命令）。
+4. `/Applications` 下 app 的提权路径（`sudo env HOME=...`）与 `sudo -u <user> open` 的真实行为。
+5. DSH 自带 `resources/runtime` 是否缺 pnpm（缺则从包内补，补的是 11.28.5 纯 JS）。
+
+## 真机首跑建议
+
+```bash
+cd ~/Downloads/dsh-purge-install-kit-macos-arm64
+xattr -dr com.apple.quarantine .          # 去下载标记
+chmod +x *.command tools/*.sh            # zip 丢权限时兜底
+./自检.command                            # 先只读体检
+./一键安装.command                        # 再安装（会要登录密码）
+```
+
+装完在 DSH 里让 AI 跑 `purge_status`：补丁应为 `applied`，`layout` 不再是 `asar still sealed`。
+失败时回滚：`./卸载.command`（把 `app.asar.bak-*` 改回 `app.asar` 并重签）。
