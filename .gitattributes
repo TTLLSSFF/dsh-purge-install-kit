@@ -1,31 +1,15 @@
-# 行尾策略：Linux/macOS 侧脚本必须 LF，Windows 批处理必须 CRLF。
-# 不写这个文件时，Windows 上的 core.autocrlf 会把 .sh/.command 检出成 CRLF，
-# shebang 变成 "/bin/bash^M"，mac 上双击即报 "bad interpreter"。
+# 全仓不做行尾转换：分发链路对字节敏感。
+#   * Windows：.bat 必须 GBK + CRLF（cmd 按 936 解析，UTF-8 会吞字）
+#   * macOS：.sh / .command 必须 UTF-8 + LF（CRLF 会让 shebang 变成 /bin/bash^M）
+# Git 的 text/eol 规则在 Windows + core.autocrlf 组合下会二次转换（实测 CRLF → CRCRLF，
+# ps1 每个换行多一个字节），所以统一 -text，按字节存取；
+# 行尾由 tools/ci/check-encoding.py 在 CI 里守，不让 Git 两边猜。
 
-* text=auto eol=lf
+* -text
 
-# Windows 分发链路：cmd 按 936 解析批处理，CRLF 是硬要求
-*.bat      text eol=crlf
-*.cmd      text eol=crlf
-*.ps1      text eol=crlf
-*.txt      text eol=crlf
-
-# macOS / 跨平台脚本与源码
-*.sh       text eol=lf
-*.command  text eol=lf
-*.mjs      text eol=lf
-*.js       text eol=lf
-*.py       text eol=lf
-*.md       text eol=lf
-*.yml      text eol=lf
-*.yaml     text eol=lf
-*.json     text eol=lf
-
-# 载荷按字节存（npm 包内容不允许被 Git 改写）
+# 载荷与二进制（显式声明，便于 diff/统计）
 tools/pkg/**             -text
 macos-arm64/tools/pkg/** -text
-
-# 二进制
 *.tgz      binary
 *.zip      binary
 *.tar.gz   binary
@@ -34,6 +18,3 @@ macos-arm64/tools/pkg/** -text
 *.png      binary
 *.jpg      binary
 *.ico      binary
-
-# macOS 的说明是 UTF-8 + LF，不受上面 *.txt 规则影响
-macos-arm64/说明.txt text eol=lf
