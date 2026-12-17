@@ -3,6 +3,7 @@
 /*.zip
 /*.tar.gz
 /*.sha256.txt
+/SHA256SUMS.txt
 
 # 运行时产物（含本机绝对路径 / 用户名，绝不入包、不入库）
 install-log.txt

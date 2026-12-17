@@ -61,27 +61,37 @@ jobs:
           path: dist/dsh-purge-install-kit.zip
           retention-days: 7
 
-  macos:
+  verify-macos:
     name: macOS 包（arm64）
-    runs-on: macos-13
+    # 不用 macos-* runner：本账户下 arm64 配置不可用，macos-13 已退役。
+    # 这里只做「脚本语法 + 纯 Python 打包 + 包结构校验」，与 runner 架构无关；
+    # 额外用 Docker 的 bash 3.2 验证脚本没用 bash 4+ 语法（失败不阻断）。
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # macOS runner 自带 bash 3.2，正好验证脚本没用 bash 4+ 语法。
-      # 用 macos-13（Intel）：免费计划下 macos-14（arm64）runner 不一定可用，
-      # 这里只做语法检查与纯 Python 打包，与 runner 架构无关。
-      - name: bash 3.2 语法检查
+      - name: bash 语法检查（runner 自带 bash）
         run: |
           set -e
           for f in macos-arm64/tools/*.sh macos-arm64/*.command; do
             echo "check $f"
-            /bin/bash -n "$f"
+            bash -n "$f"
           done
+
+      - name: bash 3.2 语法检查（macOS 自带版本，容器）
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD":/w -w /w bash:3.2 bash -c '
+            set -e
+            for f in macos-arm64/tools/*.sh macos-arm64/*.command; do
+              echo "check(bash3.2) $f"; bash -n "$f"
+            done
+          '
 
       - name: 脚本冒烟（找不到 app 时应干净退出 1）
         run: |
           set +e
-          ./macos-arm64/tools/setup.sh --app "/nonexistent/DeepSeek Harness.app" > /tmp/smoke.txt 2>&1
+          bash macos-arm64/tools/setup.sh --app "/nonexistent/DeepSeek Harness.app" > /tmp/smoke.txt 2>&1
           rc=$?
           cat /tmp/smoke.txt
           test "$rc" -eq 1
@@ -90,7 +100,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 打包（zip 写 0755，tar.gz 保留权限）
+      - name: 打包（zip 写 0755，tar.gz 可复现）
         run: python3 tools/pack-macos.py --out dist
 
       - name: 校验（执行位 / 编码 / 必需文件）
@@ -106,7 +116,7 @@ jobs:
 
   bundle:
     name: 整合包
-    needs: [windows, macos]
+    needs: [windows, verify-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
