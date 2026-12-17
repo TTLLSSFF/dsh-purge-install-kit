@@ -62,8 +62,10 @@ macOS 上也可以直接跑（`python3`），产物与 CI 一致。
    - 编码守卫：所有 `.bat` / `.cmd` / 用户可见 `.txt` 必须是 **GBK + CRLF**（UTF-8 会被 cmd 按 936 解析成乱码并吞字，2026-12-16 踩过）
    - PowerShell 语法检查（`Parser::ParseFile`）
    - 打包 + 校验（必需文件、tgz 唯一、无 `install-log.txt`、无本机绝对路径）
-2. **macOS job**（`macos-14`，arm64）
-   - 用系统自带 **bash 3.2** 做 `bash -n`（防止用了 bash 4+ 语法）
+2. **macOS 校验 job**（`ubuntu-latest`）
+   - 不用 `macos-*` runner：本仓库下 arm64 配置不可用、`macos-13` 已退役；
+     这里做的是脚本语法 + 纯 Python 打包，与 runner 架构无关
+   - `bash -n`（runner 自带 bash）+ Docker `bash:3.2` 再验一遍（失败不阻断）
    - 冒烟：`setup.sh --app /nonexistent` 必须在参数校验阶段干净退出 1
    - 打包 + 校验（`.command`/`.sh` 权限位 0755、UTF-8 无 BOM、无 CRLF）
 3. **整合包 job**（`ubuntu-latest`，依赖前两个）
