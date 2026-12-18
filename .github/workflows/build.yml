@@ -160,7 +160,9 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            dsh-purge 一键安装包（插件 v1.7.22，适配 DSH 0.3.0-rc.2）
+            dsh-purge 一键安装包（插件 v1.8.13，适配 DSH 0.3.0-rc.4）
+
+            v1.8.13：升级到上游 dsh-purge-community 1.8.13（新增 DSH 0.3.0-rc.4 适配），并修复 #72 MESSAGES_SYSTEM_CURRENT 在 0.3.0-rc.2+/rc.4 上锚点过期的问题（macOS 与 Windows 通用）。
 
             | 包 | 说明 |
             |---|---|

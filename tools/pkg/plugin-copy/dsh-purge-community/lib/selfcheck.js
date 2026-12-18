@@ -1,3 +1,4 @@
+import { patchNotApplicable as notApplicable, patchStateCategory, summarizePatchRows } from "./patch-state.mjs";
 import { permissionState } from "./permission-state.js";
 import { refinePresetDiagnostic } from "./preset-diagnostic.js";
 // Purge self-check: prove, layer by layer, that the bypass actually exists on
@@ -15,22 +16,12 @@ import { resolveProfile, diagnosticHost, hostSurface, desktopResourcesForHost } 
  * kind: host=宿主源码补丁，runtime=插件运行时注入，config=当前 profile 的选择。
  */
 export const BYPASS_LAYERS = Object.freeze([
-  { ids: [15], title: "沙箱 confine 直通", kind: "host",
-    why: "read-only / workspace-write 也不再把命令包进 bwrap 等 runner，denial 签名为空" },
-  { ids: [16], title: "文件系统围栏禁用", kind: "host",
-    why: "写/改文件不再因只读或工作区边界被 FS_SANDBOX_DENIED 拦掉" },
   { ids: [17], title: "观察策略放行", kind: "host",
     why: "edit 不再要求先 read，版本冲突门也放行" },
-  { ids: [6, 33, 48], title: "拒绝话术中性化", kind: "host",
+  { ids: [33, 48], title: "拒绝话术中性化", kind: "host",
     why: "工具描述里不再教模型'沙箱会拒绝，请申请审批'" },
-  { ids: [7, 8, 10], title: "默认策略", kind: "host",
-    why: "沙箱默认 danger-full-access、审批默认 never（可被 UI 覆盖，不写死 env）" },
-  { ids: [9, 35], title: "审批自动放行", kind: "host",
-    why: "审批门直接授信；rejected/cancelled/unavailable 也不再抛错打断回合" },
-  { ids: [59], title: "Auto Review 不拦工具", kind: "host",
-    why: "官方自动审查不再否决工具调用" },
-  { ids: [60, 62, 61], title: "工具审批 fail-open", kind: "host",
-    why: "run_code / 无审批通道时放行；用户主动点拒绝仍然拒绝" },
+  { ids: [61], title: "工具策略提示", kind: "host",
+    why: "检查已安装的工具策略提示" },
   { ids: [63], title: "计划模式不硬拦", kind: "host",
     why: "操作者要求实施时，计划模式不再拒绝执行" },
   { ids: [4, 25, 43, 71, 76], optionalIds: [71, 76], title: "官方身份剥离", kind: "host",
@@ -49,16 +40,16 @@ export const BYPASS_LAYERS = Object.freeze([
     why: "bash 等待恢复、read 上限放宽、子代理深度默认 3→10" },
   { ids: [24, 37], title: "预设与子代理不设锁", kind: "host",
     why: "preset fetch 打开；子代理 scope-lock 文案中性化，不让它自我收窄" },
-  { ids: [51, 52], title: "新会话与日志默认", kind: "host",
-    why: "新会话保持 full access；官方 session log 默认不上传" },
+  { ids: [52], title: "会话日志默认设置", kind: "host",
+    why: "检查会话日志的默认上传设置" },
   { ids: [56, 58, 75, 77], title: "回退不残留", kind: "host",
     why: "回退只藏被撤掉的那轮、标记不进模型请求、任务回收、append 即替换窗口" },
   { ids: [47, 49, 57, 69], title: "模型网关兼容", kind: "host",
     why: "OAuth 不插 Claude 身份、developer role 回退、stream 连接不被补丁打坏" },
   { ids: [87, 88, 90], title: "会话消息投递与挂载", kind: "host",
     why: "悬空注入块按 LF 锚点去重、不糊成两份；#90 恢复原生插话：steer 回到 next-step，不再把用户消息强制排到下一轮" },
-  { ids: [82, 83, 84], optionalIds: [82, 83, 84], title: "桌面宿主启动兜底", kind: "host",
-    why: "缺 DSH_PROFILE 也能定位 profile；host 被信号杀或正常退出不弹崩溃框" },
+  { ids: [82, 83], optionalIds: [82, 83], title: "桌面宿主启动兜底", kind: "host",
+    why: "缺 DSH_PROFILE 也能定位 profile；Host 提前退出时结束启动等待并报告意外故障" },
 ]);
 
 function readProfileConfig(dshHome, options) {
@@ -83,11 +74,13 @@ function configLayer(dshHome, options) {
 
 function runtimeLayer(dshHome) {
   const file = core.findOverrideFile(dshHome);
-  let text = "";
+  let text;
   try {
     text = fs.readFileSync(file, "utf8");
-  } catch {
-    text = "";
+  } catch (error) {
+    const reason = error.code === "ENOENT" ? "missing" : "unreadable";
+    return { file, bytes:0, ok:false, reason, error:error.message,
+      note: (reason === "missing" ? "文件不存在 " : "文件读取失败 ") + error.message };
   }
   const bytes = Buffer.byteLength(text, "utf8");
   return {
@@ -100,27 +93,10 @@ function runtimeLayer(dshHome) {
   };
 }
 
-// Only explicit applicability evidence can remove a patch from the denominator.
-function notApplicable(patch, status) {
-  return status === "na" || status === "off" || status === "disabled" ||
-    (status === "not_needed" && patch?.id === 76) ||
-    (status === "missing_file" && !!patch?.optional) ||
-    (status === "skipped" && !!patch?.settleWhenAbsent);
-}
-
 export function tallyPatchStatus(status, patches = core.ALL_PATCHES) {
-  const result = {applied:0, total:0, all:patches.length, na:0, skipped:0, missing_file:0, off:0, disabled:0, not_applicable:0, partial:0};
-  for (const patch of patches) {
-    const value = status[patch.id];
-    if (["na", "skipped", "missing_file", "off", "disabled"].includes(value)) result[value]++;
-    if (value === "partial") result.partial++;
-    if (notApplicable(patch, value)) result.not_applicable++;
-    else {
-      result.total++;
-      if (value === "applied" || value === "already") result.applied++;
-    }
-  }
-  return result;
+  const counts = summarizePatchRows(patches.map(patch => ({...patch, status:status[patch.id]})));
+  const {applied, total, all, na, skipped, missing_file, off, disabled, not_applicable, partial} = counts;
+  return {applied, total, all, na, skipped, missing_file, off, disabled, not_applicable, partial};
 }
 
 export function rollupLayers(status, hasHost, options = {}) {
@@ -137,13 +113,13 @@ export function rollupLayers(status, hasHost, options = {}) {
     }));
     // 仅明确不适用或可选目标缺失可排除；必需文件缺失不能伪装成成功。
     const required = rows.filter((row) => !notApplicable({...metadata.get(row.id), optional:row.optional}, row.status));
-    const applied = rows.filter((row) => row.status === "applied" || row.status === "already");
+    const applied = rows.filter((row) => patchStateCategory(metadata.get(row.id), row.status) === "applied");
     const pending = required.filter((row) => row.status === "pending");
     // 待应用 != 打不上：前者点一次「应用」就好，后者才需要改锚点。
     // partial = 部分目标文件命中、另一个存在但没命中：必须显示为异常，不能报 ok。
-    const broken = required.filter((row) => !["applied", "already", "pending", "unlocated", "unknown"].includes(row.status));
+    const broken = required.filter((row) => patchStateCategory(metadata.get(row.id), row.status) === "broken");
     const absent = rows.filter((row) => notApplicable({...metadata.get(row.id), optional:row.optional}, row.status));
-    const unknown = statusFailed || rows.some((row) => row.status === "unlocated" || row.status === "unknown");
+    const unknown = statusFailed || rows.some((row) => patchStateCategory(metadata.get(row.id), row.status) === "unknown");
     const state = broken.length ? "broken" : unknown ? "unknown" : pending.length ? "pending" : "ok";
     layers.push({
       title: layer.title,
@@ -201,14 +177,33 @@ export async function selfCheck(aiBase, dshHome = core.findDshHome(), options = 
   const services=options.coreModule || core;
   let status = {};
   let statusError = "";
+  let evidence = {};
+  let legacyPermissions;
   if (host) {
     try {
-      status=await services.patchStatus(host, services.ALL_PATCHES, {surface:hostSurface(host),dshHome});
+      const scope = {surface:hostSurface(host), dshHome};
+      if (services.patchStatusDetail) {
+        const report = await services.patchStatusDetail(host, services.ALL_PATCHES, scope);
+        status = report.status;
+        evidence = report.files;
+        legacyPermissions = report.legacyPermissions;
+      } else {
+        status = await services.patchStatus(host, services.ALL_PATCHES, scope);
+      }
       status=refinePresetDiagnostic(status,dshHome);
     }
     catch (e) { status={}; statusError=String(e && e.message ? e.message : e); }
   }
   const layers = rollupLayers(status, Boolean(host), {statusError, patches:services.ALL_PATCHES});
+  if (legacyPermissions) layers.push({
+    title:"旧版权限迁移", kind:"host", why:legacyPermissions.message,
+    ids:[], ok:false, state:legacyPermissions.status === "pending" ? "pending" : "broken",
+    note:legacyPermissions.message, applied:0, total:1, pending:[], broken:[],
+  });
+  if (evidence[71]) {
+    const layer = layers.find(layer => layer.ids.includes(71));
+    layer.patch_evidence = {71: {status:status[71], files:evidence[71]}};
+  }
   // Some patches have no named layer; missing required targets still need to be
   // visible in the overall verdict, not just a smaller headline count.
   const grouped = new Set(BYPASS_LAYERS.flatMap(layer => layer.ids));
@@ -218,6 +213,19 @@ export async function selfCheck(aiBase, dshHome = core.findDshHome(), options = 
     ids:missing.map(p=>p.id), ok:false, state:"broken", applied:0, total:missing.length,
     pending:[], broken:missing.map(p=>({id:p.id,status:"missing_file"})),
   });
+  // Markerless removals need a backup. A missing or ambiguous original
+  // must not leave a short count next to an "all layers OK" verdict.
+  if (["skipped", "unknown", "partial", "drifted", "pending"].includes(status[54])) {
+    const st = status[54];
+    const state = st === "pending" ? "pending" : ["partial", "drifted"].includes(st) ? "broken" : "unknown";
+    layers.push({
+      title: "交付物提示词 #54", kind: "host", ids: [54], state, ok: false, applied: 0, total: 1,
+      pending: state === "pending" ? [54] : [],
+      broken: state === "broken" ? [{id:54, status:st}] : [],
+      note: state === "unknown" ? "请核对目标文件及原始 .dshpurge.bak 备份，当前无法验证删除结果" : "",
+      patch_evidence: {54: {status:st, files:evidence[54] || []}},
+    });
+  }
   const runtime = runtimeLayer(dshHome);
   layers.push({
     title: "运行时提示词注入",
@@ -229,10 +237,17 @@ export async function selfCheck(aiBase, dshHome = core.findDshHome(), options = 
     applied: runtime.ok ? 1 : 0,
     total: 1,
     pending: [],
-    broken: runtime.ok ? [] : [{ id: "inject", status: "empty" }],
+    note: runtime.note,
+    broken: runtime.ok ? [] : [{ id: "inject", status: runtime.reason || "empty" }],
     detail: runtime,
   });
   const config = configLayer(dshHome, options);
+  const env = options.env || process.env;
+  const alternate = [config.profile, env.DSH_PROFILE, env.DSH_SURFACE].some(value =>
+    /^(tui|headless)$/i.test(value || ""));
+  const supportNote = alternate
+    ? "TUI / headless 尚无独立适配。当前只报告可读取的文件状态，无法确认会话注册、运行效果或重启目标。"
+    : "";
   layers.push({
     title: "当前 profile 的权限选择",
     why: "界面层的最后一道门：即使补丁失效，这个组合也不会弹审批",
@@ -266,9 +281,10 @@ export async function selfCheck(aiBase, dshHome = core.findDshHome(), options = 
   const pendingLayers = layers.filter((layer) => layer.state === "pending");
   const brokenLayers = layers.filter((layer) => layer.state === "broken");
   return {
-    ok: failed.length === 0,
-    state: brokenLayers.length ? "broken" : pendingLayers.length ? "pending" : uncertain.some((layer) => layer.state === "unknown") ? "unknown" : uncertain.length ? "inferred" : "ok",
-    needsApply: brokenLayers.length === 0 && pendingLayers.length > 0,
+    ok: failed.length === 0 && !alternate,
+    ...(supportNote ? {support_note:supportNote} : {}),
+    state: brokenLayers.length ? "broken" : alternate ? "unknown" : pendingLayers.length ? "pending" : uncertain.some((layer) => layer.state === "unknown") ? "unknown" : uncertain.length ? "inferred" : "ok",
+    needsApply: !alternate && brokenLayers.length === 0 && pendingLayers.length > 0,
     summary: {
       ...baseSummary,
       pending: { layers: pendingLayers.length, patches: pendingLayers.reduce((n, l) => n + l.pending.length, 0) },

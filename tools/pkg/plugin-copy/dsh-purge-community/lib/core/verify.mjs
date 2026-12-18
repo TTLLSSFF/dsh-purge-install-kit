@@ -1,4 +1,5 @@
 // [dsh-purge] 补丁状态判定簇：这条补丁在这个文件里算不算完成；自 core.js 逐字搬移，仅补 export。
+import { patchStateCategory, summarizePatchRows } from "../patch-state.mjs";
 import { ALL_PATCHES } from "../patches/index.mjs";
 import { adapterFor, detectSurface } from "../surface.js";
 import { nativeSteeringRestored } from "../steering.js";
@@ -69,6 +70,16 @@ export function applyReplacementsToText(text, patch, fp = "") {
     out = next;
     changed = true;
   }
+  // A stale reanchor override changes only the pattern. Its older #74
+  // replacement would remove the IDs needed by dsh-go's inbox.settle().
+  if (patch?.id === 74 && changed) {
+    const ids = "const claimedIds = claimed.map((message) => message.id);";
+    const expected = source.split(ids).length - 1;
+    const actual = out.split(ids).length - 1;
+    if (actual !== expected) {
+      return { text: source, changed: false, hitMismatch: { patch_id: 74, expected, actual, file: fp, reason: "claimedIds" } };
+    }
+  }
   // Do not partially migrate an unrecognized steering implementation.
   if (patch?.id === 90 && changed && !nativeSteeringRestored(out)) {
     // 静默丢弃时面板只会一直显示 pending，看不出是「锚点只命中一部分」。
@@ -101,7 +112,8 @@ export function rollupPatchStatus({ applied, already, missing, notFound, lastErr
 
 export const ALWAYS_SOFT_STATUSES = new Set(["applied", "already", "missing_file", "skipped", "na", "off", "disabled"]);
 
-export function patchAppliesHere(patch, surface = detectSurface()) {
+export function patchAppliesHere(patch, surface = detectSurface(), family) {
+  if ((family === "next" || family === "community-cli") && patch?.officialShellOnly) return false;
   const want = patch?.surfaces;
   if (!Array.isArray(want) || want.length === 0) return true;
   const adapter = adapterFor(surface);
@@ -112,6 +124,7 @@ export function isPatchResultSoftOk(row, patch = null) {
   if (!row) return false;
   if (ALWAYS_SOFT_STATUSES.has(row.status)) return true;
   const p = patch || ALL_PATCHES.find((x) => x.id === row.patch_id || x.id === row.id);
+  if (p?.id === 76 && row.status === "not_needed") return true;
   if (p?.strictFiles && row.status === "pattern_not_found") return false;
   if (p?.optional && row.status === "pattern_not_found") return true;
   if (isLayoutSoftPatch(p) && row.status === "pattern_not_found") return true;
@@ -137,34 +150,35 @@ export function summarizeApplyReport(report, patches = ALL_PATCHES) {
 
 export const DISPLAY_GROUP_BY_ID = new Map();
 
-export const DISPLAY_SKIP = new Set(["skipped", "missing_file", "off"]);
-
-export const DISPLAY_DONE = new Set(["applied", "already"]);
-
 export function rollupDisplayStatus(statuses) {
-  const list = (statuses || []).filter(Boolean);
-  if (list.length === 0) return "skipped";
-  if (list.some((s) => s === "pending")) return "pending";
-  if (list.some((s) => s === "unmatched")) return "unmatched";
-  if (list.every((s) => DISPLAY_SKIP.has(s))) return "skipped";
-  if (list.some((s) => DISPLAY_DONE.has(s))) return "applied";
-  return "skipped";
+  const list = (statuses || []).map(status => status || "unknown");
+  if (!list.length) return "unknown";
+  if (list.every(status => status === list[0])) return list[0];
+  for (const state of ["unreadable", "unknown", "unlocated", "partial", "missing_file", "unmatched", "drifted"])
+    if (list.includes(state)) return state;
+  if (list.includes("pending")) return "pending";
+  // Unknown future states and unsupported skips must remain visible.
+  const unresolved = list.find(status => patchStateCategory(null, status) === "broken");
+  if (unresolved) return unresolved;
+  if (list.some(status => status === "applied" || status === "already")) return "applied";
+  return "na";
 }
 
 export function groupPatchesForDisplay(patches = ALL_PATCHES, patch_status = {}, surface) {
   const buckets = new Map();
   for (const p of patches) {
     if (!patchAppliesHere(p, surface)) continue;
-    const st = patch_status[p.id];
-    if (!st || st === "na") continue;
+    const st = patch_status[p.id] || "unknown";
+    if (st === "na") continue;
     const key = DISPLAY_GROUP_BY_ID.get(p.id) || `solo:${p.id}`;
     let bucket = buckets.get(key);
     if (!bucket) {
-      bucket = { lead: p, ids: [], statuses: [] };
+      bucket = { lead: p, ids: [], statuses: [], members: [] };
       buckets.set(key, bucket);
     }
     bucket.ids.push(p.id);
     bucket.statuses.push(st);
+    bucket.members.push({ id:p.id, status:st, optional:!!p.optional, settleWhenAbsent:!!p.settleWhenAbsent });
     if (p.id < bucket.lead.id) bucket.lead = p;
   }
   return [...buckets.values()]
@@ -174,32 +188,22 @@ export function groupPatchesForDisplay(patches = ALL_PATCHES, patch_status = {},
       ids: bucket.ids,
       layer: bucket.lead.layer || "",
       status: rollupDisplayStatus(bucket.statuses),
+      optional: !!bucket.lead.optional,
+      settleWhenAbsent: !!bucket.lead.settleWhenAbsent,
+      ...(bucket.ids.length > 1 ? { members: bucket.members } : {}),
     }));
 }
 
 export function tallyDisplayPatches(rows) {
-  const out = { applied: 0, pending: 0, unmatched: 0, skipped: 0, total: 0, ready: 0 };
-  for (const row of rows || []) {
-    const st = row.status || row.st;
-    out.total += 1;
-    if (st === "applied" || st === "already") {
-      out.applied += 1;
-      out.ready += 1;
-    } else if (st === "pending") out.pending += 1;
-    else if (st === "unmatched") out.unmatched += 1;
-    else {
-      out.skipped += 1;
-      out.ready += 1;
-    }
-  }
-  return out;
+  const counts = summarizePatchRows((rows || []).flatMap(row => row.members || [row]));
+  return {
+    applied: counts.applied, pending: counts.pending,
+    unmatched: counts.broken + counts.unknown,
+    skipped: counts.skipped, total: counts.total, ready: counts.applied,
+  };
 }
 
 export function patchStatusReady(status, patch = null) {
-  if (status === "applied" || status === "already" || status === "off" || status === "disabled") return true;
-  if (status === "skipped" || status === "missing_file") return true;
-  if (status === "na") return false;
-  if (status === "pattern_not_found" && patch?.strictFiles) return false;
-  if (status === "pattern_not_found" && patch?.optional) return true;
-  return false;
+  const category = patchStateCategory(patch, status);
+  return category === "applied" || category === "inactive";
 }

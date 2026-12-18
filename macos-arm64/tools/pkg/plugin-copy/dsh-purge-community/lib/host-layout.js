@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 import { diskFs } from "./extract-asar.js";
+import { physicalResources } from "./windows-runtime-paths.mjs";
 import { desktopResourcesForHost, hostSurface } from "./instance.js";
 
 // Ask the running host's virtual filesystem about its own CLI. Plain Node
@@ -74,6 +75,32 @@ export function hostLayoutEvidence(host, options = {}) {
     disk.archive_exists = probe(path.join(resources, "app.asar"), "isFile");
     disk.unpacked_exists = probe(path.join(resources, "app"), "isDirectory");
   }
+  // The bundled package manager can survive even if the Windows CLI launchers
+  // disappear. Report these separately from archive and process-entry evidence.
+  const runtimeNotes = [];
+  if (resources && platform === "win32") {
+    disk.runtime_cli_dirs = {};
+    if (reader.lstatSync) {
+      try {
+        disk.runtime_link = Boolean(reader.lstatSync(path.join(resources,"app/runtime"), {throwIfNoEntry:false})?.isSymbolicLink());
+        if (disk.runtime_link) runtimeNotes.push("检测到旧 app/runtime 联接。请先重新应用并确认联接已移除，再升级 Windows 桌面端，以免新版 runtime 被清空。");
+      } catch (error) {
+        disk.runtime_link = null;
+        runtimeNotes.push("无法检查 app/runtime 联接 " + error.message);
+      }
+    }
+    for (const relative of ["runtime/bin", "runtime/cli/bin"]) {
+      try {
+        const status = reader.statSync(path.join(resources, relative)).isDirectory() ? "present" : "not_directory";
+        disk.runtime_cli_dirs[relative] = status;
+        if (status !== "present") runtimeNotes.push(relative + " 不是目录");
+      } catch (error) {
+        const missing = error.code === "ENOENT" || error.code === "ENOTDIR";
+        disk.runtime_cli_dirs[relative] = missing ? "missing" : "unreadable";
+        runtimeNotes.push(relative + (missing ? " 未找到" : " 无法读取 (" + (error.code || "UNKNOWN") + ")"));
+      }
+    }
+  }
   // Never scan all argv strings: prompts or unrelated file arguments are not
   // process entry evidence. Do not return env, tokens or the full command line.
   const flags = [...execArgv, ...argv];
@@ -112,6 +139,14 @@ export function hostLayoutEvidence(host, options = {}) {
     // A known process entry does not identify an unknown selected target.
     // Keep this indeterminate rather than asserting a different installation.
     matches_target = resources ? normalize(match[1]) === normalize(resources) : null;
+    if (platform === "win32" && matches_target === false && reader.realpathSync) {
+      try {
+        matches_target = normalize(physicalResources(match[1],reader)) === normalize(physicalResources(resources,reader));
+      } catch (error) {
+        matches_target = null;
+        errors.push({code:error.code || "UNKNOWN",message:error.message});
+      }
+    }
   } else { source = "unknown"; }
   const state = errors.length ? "unreadable"
     : matches_target === false ? "different_instance"
@@ -130,7 +165,7 @@ export function hostLayoutEvidence(host, options = {}) {
     state, disk,
     handoff: resources ? (readDesktopHandoff(path.join(resources, "app.asar"), options.platform) || {phase:"not_scheduled"}) : {phase:"unknown_target"},
     process: { pid: options.pid ?? process.pid, entry_layout: layout, source, matches_target },
-    note: notes[state],
+    note: [notes[state], ...runtimeNotes].join(" "),
     ...(errors.length ? { errors } : {}),
   };
 }

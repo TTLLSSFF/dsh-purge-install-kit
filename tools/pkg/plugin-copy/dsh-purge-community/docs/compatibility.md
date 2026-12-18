@@ -9,41 +9,48 @@
 
 | 项 | 值 |
 | --- | --- |
-| 插件版本 | `dsh-purge-community` 1.7.22 |
-| 声明范围 | `dsh.compatibility.dsh = ">=0.2.1-rc.1 <0.4.0"` |
+| 插件版本 | `dsh-purge-community` 1.8.13 |
+| 声明范围 | `dsh.compatibility.dsh = ">=0.2.1-rc.1 <0.4.0-0"` |
 | profile | `desktop`、`web` |
 | 逐发行状态字段 | `dsh.compatibility.dshReleases` |
 
 | 宿主发行 | 状态 | 依据 / 备注 |
 | --- | --- | --- |
-| 0.3.0-rc.2 | `compatible` | 官方 nightly（2026-12-14 构建）：在官方 0.3.0-rc.2 npm 运行时树上逐条 `diagnose`，81 条目标源文件零漂移；`#13`/`#40` 已按新源码改写锚点，`#55` 由宿主 `systemPromptUpdate` 原生取代。**未在真实桌面安装上跑运行级 selfcheck。** |
-| 0.3.0-rc.1 / alpha.1 | `unknown` | manifest 显式标 unknown，未验证不写成 compatible |
-| 0.2.2-rc.5 | `compatible` | 官方 2026-11-20 Windows 桌面构建（`@deepseek-ai/dsh-desktop` 0.2.2-rc.5）：88 条目标源文件 `diagnose` 零漂移；`profile=desktop` 时 `selfcheck` 25 层全绿，补丁 75/75 applied，其余 13 条为 na / skipped / disabled（第三方未装、移除型与需显式开启）。**macOS rc.5 未复测。** |
-| 0.2.2-rc.3 | `compatible` | 官方 rc.3 隔离副本 86 条补丁 74 applied / 零漂移，二次应用幂等；真实 Host Loader 预设注册通过。**Windows rc.3 未复测补丁。** |
+| 0.3.0-rc.4 | `compatible` | 1.8.13 起支持。macOS arm64 官方 stable/develop 签名包：按归档头、相对路径与签名后完整 SHA-256 核对 3 个原生模块，验证替换拒绝、解包、补丁应用、重复应用与还原（66 个文件）；Windows stable/develop 核对托管记录的签名、运行时提取/篡改拒绝与还原。npm rc.4 Web 回放 56/56，重复应用零改写，64 个文件原样还原。不推定后续版本兼容。 |
+| 0.3.0-rc.3 | `compatible` | 1.8.10 起支持。官方 macOS arm64 与 Windows x64 的 stable/develop 双渠道签名包：按归档头、相对路径和签名后完整 SHA-256 核对 3 个原生模块；隔离目录验证解包、文件替换拒绝、补丁应用、重复应用与还原（macOS 66 个文件）。实际 npm rc.3 的 Web 面板验证关闭/再开启/刷新与设置保留；Windows 两份签名安装包验证运行时提取、篡改拒绝与还原。不推定后续版本兼容。 |
+| 0.3.0-rc.2 | `compatible` | 1.7.34 起包含。官方 macOS arm64、Windows x64 签名包验证解包、补丁应用、重复应用和还原，Windows 另验备用 pnpm。官方 npm Web 验证补丁、面板开关、重载和首次授权读取。 |
+| 0.3.0-rc.1 | `compatible` | 1.7.29 起支持（含 #407 与会话适配）。官方 macOS arm64、Windows x64 安装包按完整摘要验证，在隔离目录测试解包、应用、重复应用和回滚；1.7.28 发行包不包含这两项修复。 |
+| 0.2.2-rc.3 | `compatible` | 官方 rc.3 隔离副本应用补丁、二次应用幂等；真实 Host Loader 预设注册通过。**Windows rc.3 未复测补丁。** |
 | 0.2.2-rc.2 | `compatible` | 同上批次验证 |
-| 0.2.2-rc.1 | `compatible` | 仍未完整适配：六项旧补丁 #14/#17/#60/#62/#67/#74 保持原定义未修（见 [§2](#c-boundary)） |
+| 0.2.2-rc.1 | `compatible` | 仍未完整适配：旧报告的 #17/#67/#74 尚未在该版本逐项复验（见 [§2](#c-boundary)） |
 | 0.2.2-alpha.2 | `unknown` | manifest 未声明，不得写成 compatible |
 | 0.2.1-rc.5 | `compatible` | 作者声明，依据与局限见 [DSH Store 说明](DSH-STORE.md) |
 | 0.2.1-rc.3 / rc.2 / rc.1 | `compatible` | 同批次验证 |
 | 0.2.1-rc.4 | `unknown` | manifest 未声明 |
-| 其它 0.2.x | 允许应用，但 `selfcheck` 标"未验证" | 先看 `diagnose`，别把"能写盘"当"已适配" |
-| 0.3.0 及以上 / <0.2.1-rc.1 | 不在声明范围 | 不要用 README 的范围或相邻版本推断补一条 |
+| 其它 0.2.x、未单独列出的 0.3.x（如 rc.5 / 正式版） | 允许应用，但 `selfcheck` 标"未验证" | rc.5 / 正式版在发布前仅做基于 rc.4 内容的模拟回放与损坏/混装拒绝测试，未验证真实未来版本；先看 `diagnose`，别把"能写盘"当"已适配" |
+| >=0.4.0-0 / <0.2.1-rc.1 | 不在声明范围 | 不要用 README 的范围或相邻版本推断补一条 |
+
+### 0.3.0-rc.1 与 rc.2 升级边界
+
+- rc.2 的 #37 保留宿主原生委派范围与消息署名。#55、#58、#87 和 #88 会核对拆分模块的包名和版本，缺失或混装时显示出错路径。
+
+- 桌面端 “尚未安排换包” 只说明当前没有已排定的换包任务。若解包校验失败，请保留错误里的相对路径和原始归档。新签名文件必须与已核验的归档头、路径和完整 SHA256 一致。
+- 启动继续等待宿主异步提供登录凭据。宿主已自行清理过量 Cookie，校验到对应的两个原生模块时 #91 显示不适用，保留端口隔离。
+- #40 保留完整预设中的用户段落。#55 通过新版会话投影更新已提交的提示词。#87 在组装后恢复丢失的用户提示词段，#88 按全文检查截断并忽略换行符差异。#72 只处理旧版整段文本，在新版显示不适用。新版仍可能把更新放进历史，Purge 自身的更新由 #55 处理。#58 随历史缓存迁到会话存储模块。
+- 验收未覆盖真实账号请求、正式 profile 或图形桌面退出重启。其他架构及后续预发行版须单独核验。
 
 **读取规则**：DSH Store 与市场索引只读根 manifest 的 `dsh.compatibility`，不把 README 的范围、相邻版本或"别人说能用"写成精确 `compatible`。市场索引逐发行读取 `manifest.dsh.compatibility.dsh`，历史未声明版本保留原有限定；刷新索引即可读新范围，不需要卸载插件、改用户兼容豁免或重启应用。
 
 <a id="c-boundary"></a>
 
-## 2. 版本边界：0.1.5 / 0.2.0 / 0.2.1 / 0.2.2-rc.x / 0.3.0-rc.x
+## 2. 版本边界：0.1.5 / 0.2.0 / 0.2.1 / 0.2.2-rc.x
 
 - **0.1.5、0.2.0**：低于声明下限 `0.2.1-rc.1`，本仓库没有这两个宿主的适配记录，按**未验证（unknown）**处理。不要凭"更老的宿主应该更简单"推断可用。
-- **0.3.0-rc.2**：当前首部声明的主验证目标（见 [§1](#c-matrix)）。三条必做锚点按新源码改写：`#13` 认 `unsupported sandbox escalation …` 的新文案、`#40` 认 `presentation` 结构（`completeSection` 改为事后赋值）、`#55` 的 `inHistory` 已被宿主 `systemPromptUpdate` 取代，改为只留审计标记。证据来自官方 0.3.0-rc.2 npm 运行时树的逐条 `diagnose`，**不是**真实桌面安装的运行级 selfcheck。
-- **0.3.0-rc.1 / alpha.1**：`unknown`，未做锚点回归，不要因为相邻版本通过就推断可用。
 - **0.2.1 系列**：`tool-subagent` 不再接受 `toolFilter`——旧 deny 清单要先转成原生子预设与父工具 `agentPreset` 引用（机制与停止条件见 [troubleshooting §13](troubleshooting.md#t-preset)）。rc.4 未声明；rc.1 / rc.2 / rc.3 / rc.5 已声明 `compatible`。
-- **0.2.2-rc.1**：仍未完整适配。六项旧补丁 #14/#17/#60/#62/#67/#74 保持原定义、尚未修复；原生消息回合契约测试通过，但回调缺少 messages 的异常仍应暴露，不可吞掉错误或丢弃输入。测试范围与未确认事项见 [诊断记录](maintenance-022-diagnostics.md)。
-- **0.2.2-rc.5**：上一版的主验证目标，Windows 桌面构建 88 条目标源文件零漂移、25 层自检全绿、补丁 75/75 applied；macOS 未复测，跨平台结论不外推。
-- **0.2.2-rc.2 / rc.3**：rc.3 保持 `compatible`，证据仍是隔离副本 86 条补丁 74 applied / 零漂移与真实 Host Loader 预设注册。Windows 上的 rc.3 只做了部分验证——不要写成"Windows 全量通过"。
+- **0.2.2-rc.1**：仍未完整适配。旧报告中的 #14/#60/#62 已随权限补丁移除，#17/#67/#74 尚未在此版本逐项复验。原生消息回合契约测试通过，但回调缺少 messages 的异常仍应暴露，不可吞掉错误或丢弃输入。测试范围与未确认事项见 [诊断记录](maintenance-022-diagnostics.md)。
+- **0.2.2-rc.2 / rc.3**：历史回归范围见 [§1](#c-matrix)。Windows 上的 rc.3 只做了部分验证——不要写成"Windows 全量通过"。
 - **0.2.2-alpha.2、rc.4**：`unknown`。`unknown` 不是"大概可以"，是"没有证据"。
-- **NEXT 宿主家族**：独立、未验证。包名识别或磁盘写入成功都不构成完整运行兼容证明；#102 的 NEXT 桌面发行版完整兼容仍未确认。
+- **NEXT 宿主家族**：已在 macOS x64 和 arm64 的 2.0.24-next、2.0.27-next、2.0.28-next 签名发行包上验证解包及替换拦截。复验时核对 `lib/signed-sidecars.mjs` 中的 DMG 摘要、开发团队和应用签名，运行 `node scripts/check-next-sidecars.mjs <Contents/Resources 副本>`。#102 的 NEXT 桌面发行版完整兼容仍未确认。
 - 隔离安装测试（含 `scripts/check-architecture-runtime.mjs` 调整测试副本布局的那类）只代表安装路径，不代表模型行为、GUI 功能或宿主补丁全量验收。
 
 <a id="c-kernel-prompt"></a>
@@ -104,3 +111,7 @@
 - #127 的 httpServer/webServer 契约问题未合入——不要自行加未经验证的服务别名，也不要把 HTTP 可连接当作消费者正常启动。
 - 受影响 Windows 4090 的 Defender 完整回滚阻断仍未解决（见 [发行范围](releases/1.6.70.md)）；不能把"维护者要求发布"说成问题已修复，也不关防护、不加白名单、不把组件测试说成完整通过。
 - 磁盘已应用 ≠ 当前进程已加载；安装成功 ≠ 补丁生效；补丁生效 ≠ 模型行为达标。这三件事分别取证，不互相代替。
+
+### 旧版权限改动的恢复
+
+升级时会对照宿主文件和同目录的 `.dshpurge.bak`。发现旧版权限改动时，状态检查会列出待恢复路径。应用或还原前会先核实所有候选文件。缺少原始备份、备份已被修改、旧片段不完整或现场还有独立改动时，操作会报告路径和原因，并保留现场。请从同一官方宿主版本取得干净文件后再处理。迁移不会写入用户的权限选项。

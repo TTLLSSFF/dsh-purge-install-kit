@@ -1,3 +1,4 @@
+import {assertNoLinkedDescendants} from "./path-boundary.js";
 import {diskFs} from "./extract-asar.js";
 import { removeTreeNoFollowSync } from "./remove-tree.js";
 import { downloadArchive, mirrorPrefix } from './update-download.js';
@@ -7,7 +8,7 @@ import { atomicFiles } from "./atomic-files.js";
 const writeAtomic = atomicFiles(fs).atomicWriteSync;
 import { migrateReferences, installedYaml, readProfilePatch, aliasRollbackReferences } from "./market-migration.js";
 import { requestUpdate } from "./update-http.js";
-import { repairRuntimeForCli } from "./runtime-layout.js";
+import { desktopPnpmFiles, withDesktopPnpm } from "./desktop-pnpm.js";
 import { resolveProfile, resolveDshCli, normalizeHostBase, desktopResourcesForHost } from "./instance.js";
 import { desktopIdentity, sealedHostEvidence } from "./desktop-identity.js";
 import path from "node:path";
@@ -67,22 +68,15 @@ function treeBytes(root) {
  * 不能只因为在这台机器上跑通就加进来。
  */
 // 逐条核对过 ALL_PATCHES 在原始宿主源码上的锚点（patchDrift => drifted 0）后才进来。
-// 0.3.0-rc.2：官方 nightly 2026-12-14 构建（nightly.yml，sha512 NZ65rWC…）。
-// 在官方 0.3.0-rc.2 npm 运行时树上逐条 diagnose：81 条目标源文件零漂移；
-// #13 改写为 "unsupported sandbox escalation" 的新文案、#40 改为 presentation
-// 结构、#55 的 inHistory 由宿主 systemPromptUpdate 原生取代（改为标记型）。
-// 其余可选补丁 #62/#72/#76/#87 属第三方插件/预设未装与可选新增，不计必做漂移。
-// 0.2.2-rc.5：官方 2026-11-20 Windows 桌面构建（@deepseek-ai/dsh-desktop 0.2.2-rc.5），
-// 88 条目标源文件逐条 diagnose 零漂移；本机 profile=desktop selfcheck 25 层全绿，
-// 补丁 75/75 applied（8 na / 2 skipped / 2 disabled 为第三方与移除型条目），
-// 运行时提示词注入与桌面壳 5 条在 Resources/app 布局下同样命中。
 // 0.2.2-rc.3：官方 2026-11-13 桌面构建，86 条补丁 74 applied / 零漂移；仅 #13 的
 // SandboxEscalationError 锚点改写已补，预设注册与工具目录在真实 Loader 下通过。
 // 0.2.2-rc.2：官方 2026-11-11 桌面构建，86 条补丁 74 applied / 零漂移，自检 ok；
 // 破甲闸门、运行探针与 rc.2 压缩回退锚点在 macOS 通过（Windows 未复测补丁）。
 // 0.2.1-rc.5：官方 nightly 2026-10-29 构建，82 条补丁零漂移，桌面壳 5 条
 // (#45/#46/#82/#83/#84) 在 Resources/app 布局下同样命中；运行时表现仍需用户更新后自检确认。
-export const QUALIFIED_HOST_VERSIONS = Object.freeze(["0.3.0-rc.2", "0.2.2-rc.5", "0.2.2-rc.3", "0.2.2-rc.2", "0.2.2-rc.1", "0.2.1-rc.1", "0.2.1-rc.2", "0.2.1-rc.3", "0.2.1-rc.5"]);
+// 0.3.0-rc.1: official macOS arm64 and Windows x64 archives, isolated apply,
+// repeat apply and rollback. This is a patch layout check, not a live restart.
+export const QUALIFIED_HOST_VERSIONS = Object.freeze(["0.3.0-rc.1", "0.2.2-rc.3", "0.2.2-rc.2", "0.2.2-rc.1", "0.2.1-rc.1", "0.2.1-rc.2", "0.2.1-rc.3", "0.2.1-rc.5"]);
 
 function readVersion(reader, aiBase, pkg) {
   try {
@@ -95,7 +89,7 @@ function readVersion(reader, aiBase, pkg) {
 }
 
 /** 宿主家族（只看包证据）。空串表示这条路径不在桌面 resources 里。 */
-function hostFamilyOf(aiBase) {
+export function hostFamilyOf(aiBase) {
   const resources = desktopResourcesForHost(aiBase);
   if (!resources) return "";
   try {
@@ -126,6 +120,13 @@ export function compatibility(aiBase, reader = fs) {
     catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
     if (!unpacked) sealed = sealedHostEvidence(resources);
   }
+  let cliVersion = "";
+  if (aiBase) {
+    try {
+      const cli = JSON.parse(reader.readFileSync(path.join(aiBase, "dsh", "package.json"), "utf8"));
+      if (cli.name === "@deepseek-ai/dsh" && typeof cli.version === "string") cliVersion = cli.version;
+    } catch { /* Component-only installations may have no CLI manifest. */ }
+  }
   const version = sealed?.version || readVersion(reader, aiBase, "dsh-agent-loop");
   const promptVersion = sealed?.promptVersion || readVersion(reader, aiBase, "dsh-system-prompt");
   const mixed = !!version && !!promptVersion && version !== promptVersion;
@@ -139,11 +140,18 @@ export function compatibility(aiBase, reader = fs) {
     layout = false;
   }
   layout = layout || Boolean(sealed);
+  const family = hostFamilyOf(aiBase);
+  // 仅覆盖已核对签名归档并验证应用及还原的桌面平台。
+  const testedRc = version === "0.3.0-rc.2" || version === "0.3.0-rc.3" || version === "0.3.0-rc.4";
+  const desktopRc = testedRc && family === "bundled-host"
+    && ((process.platform === "win32" && process.arch === "x64")
+      || (process.platform === "darwin" && process.arch === "arm64"));
+  // The published Web CLI was tested separately from sealed desktop archives.
+  const webRc = testedRc && !resources && layout && cliVersion === version;
   const kernelQualified = !mixed
     && !!version
     && version === promptVersion
-    && QUALIFIED_HOST_VERSIONS.includes(version);
-  const family = hostFamilyOf(aiBase);
+    && (QUALIFIED_HOST_VERSIONS.includes(version) || desktopRc || webRc);
   // NEXT 是独立家族：补丁锚点从未在它的壳上逐条回归，整机不能算已验证。
   const familyQualified = family !== "next" && family !== "bundled-cli";
   const qualified = kernelQualified && familyQualified;
@@ -152,6 +160,7 @@ export function compatibility(aiBase, reader = fs) {
   const patchWritesAllowed = layout && !sealed;
   const runtimeSupported = !mixed && !!version && !!promptVersion && version === promptVersion;
   return {
+    cli_version: cliVersion || "unknown",
     host_version: version || "unknown",
     prompt_version: promptVersion || "unknown",
     runtime_supported: runtimeSupported,
@@ -166,6 +175,7 @@ export function compatibility(aiBase, reader = fs) {
     family_qualified: familyQualified,
     qualified,
     sealed_host: Boolean(sealed),
+    ...(sealed ? {sealed_component_path:path.join(resources, "app.asar", sealed.relative)} : {}),
     level: mixed
       ? "mixed"
       : sealed ? "sealed"
@@ -184,6 +194,8 @@ export function compatibility(aiBase, reader = fs) {
           ? `DSH ${version}：逐条补丁锚点已回归验证，可直接应用；写入前自动备份。`
           : kernelQualified && !familyQualified
             ? `DSH ${version} 内核版本已逐条回归；但 ${family} 宿主家族的整体安装与换包路径尚未验证，不作为已回归版本报告。仍可应用，写入前备份，结果以逐条诊断为准。`
+            : !version || !promptVersion
+            ? "宿主组件版本未核实。请查看 agent-loop 与 system-prompt 的逐项版本。"
             : `DSH ${version} 未在已验证清单内：仍可应用，写入前备份，应用后请看逐条诊断确认锚点是否漂移。`,
   };
 }
@@ -338,7 +350,17 @@ export class Maintenance {
     this.root = path.resolve(root);
     this.aiBase = aiBase;
     this.installer = installer;
-    this.preflight = installer === installWithDsh ? () => resolveDshCli({aiBase:this.aiBase}) : () => {};
+    this.preflight = () => {
+      if (installer !== installWithDsh) return;
+      try {
+        desktopPnpmFiles(resolveDshCli({aiBase:this.aiBase}), this.home);
+      } catch (cause) {
+        // Before the checkpoint or any profile mutation. Never apply this
+        // marker to an error after the transaction has started.
+        throw Object.assign(Error("安装或回滚前检查失败，未改动现有插件。" + cause.message, {cause}),
+          {code:"DSH_CLI_PREFLIGHT"});
+      }
+    };
     this.verifier = verifier;
     this.base = path.join(this.home, "dsh-purge-community");
     this.backups = path.join(this.base, "backups");
@@ -352,6 +374,8 @@ export class Maintenance {
     const guard = acquireMaintenanceLock(this.base);
     this.beat = guard.check;
     this.maintenanceCommitted = false;
+    this.pnpmFallback = false;
+    this.runtimeWarnings = [];
     let result;
     const warn = error => {
       result.cleanup_warnings ??= [];
@@ -599,9 +623,15 @@ export class Maintenance {
         throw Error("备份插件路径无效");
     return { m, folder };
   }
+  maintenanceNote(warnings) {
+    const fallback = this.pnpmFallback ? "本次使用已校验的临时 pnpm，未修复桌面安装目录。" : "";
+    if (!warnings.length) return fallback;
+    const details = warnings.map(w => w.stage + ":" + w.code).join(", ");
+    return fallback + "清理未完成（" + details + "），残留已保留。安装结果已验证，不自动回滚。";
+  }
   finishCleanup(checkpoint, protect) {
     this.maintenanceCommitted = true;
-    const warnings = [];
+    const warnings = [...(this.runtimeWarnings ?? [])];
     try {
       this.beat?.();
       const result = this.prune({ protect });
@@ -682,7 +712,7 @@ export class Maintenance {
           restart_required: true,
           preserved_settings: true,
           cleanup_warnings: cleanupWarnings,
-          note: (cleanupWarnings.length ? "清理未完成（" + cleanupWarnings.map(w => w.stage + ":" + w.code).join(", ") + "），残留已保留；安装结果已验证，不自动回滚。" : "") + "已回滚插件并恢复其启用入口；当前提示词、规则、连接设置及其他插件未覆盖。请手动退出并重新打开 DSH。",
+          note: this.maintenanceNote(cleanupWarnings) + "已回滚插件并恢复其启用入口；当前提示词、规则、连接设置及其他插件未覆盖。请手动退出并重新打开 DSH。",
         };
       } catch (error) {
         let recovery;
@@ -704,19 +734,26 @@ export class Maintenance {
       const keep = path.join(stable, path.basename(file));
       if (path.resolve(file) !== path.resolve(keep)) fs.copyFileSync(file, keep);
       file = keep;
-      const before = this.snapshot(reason),
-        manifestFile = path.join(this.profile, "package.json");
+      let before;
+      try {
+        before = this.snapshot(reason);
+      } catch (cause) {
+        throw Error("安装前备份失败，尚未调用安装器，未变更注册。请检查文件权限、保护历史和已有插件目录。原始错误 " + cause.message, {cause});
+      }
+      const manifestFile = path.join(this.profile, "package.json");
       const prior = fs.existsSync(manifestFile) ? readJSON(manifestFile) : {};
       if (!prior) throw Error("升级前 profile package.json 无效");
       const priorSpec = prior.dependencies?.[PACKAGE];
-      const fromLatest = typeof priorSpec === "string" &&
-        /^https:\/\/github\.com\/kingcharleslzy-ai\/dsh-purge\/releases\/latest\/download\/dsh-purge-community(?:-[0-9]+\.[0-9]+\.[0-9]+)?\.tgz$/.test(priorSpec);
-      const keepDisabled = fromLatest && !(prior.dsh?.profile?.bundles || []).some(name => PURGE_PACKAGES.includes(name));
+      const fromRelease = typeof priorSpec === "string" && (
+        /^https:\/\/github\.com\/kingcharleslzy-ai\/dsh-purge\/releases\/latest\/download\/dsh-purge-community(?:-[0-9]+\.[0-9]+\.[0-9]+)?\.tgz$/.test(priorSpec) ||
+        /^https:\/\/github\.com\/kingcharleslzy-ai\/dsh-purge\/releases\/download\/v([0-9]+\.[0-9]+\.[0-9]+)\/dsh-purge-community-\1\.tgz$/.test(priorSpec)
+      );
+      const keepDisabled = fromRelease && !(prior.dsh?.profile?.bundles || []).some(name => PURGE_PACKAGES.includes(name));
       const patch = readProfilePatch(this.profile);
       const checkpoint = checkpointProfile(this.profile, path.join(this.base, "install-recovery", before.id));
       try {
         this.beat?.();
-        if (fromLatest) {
+        if (fromRelease) {
           // pnpm may re-resolve the old URL before processing "add <tgz>".
           // The existing checkpoint covers the manifest and lock on failure.
           const current = readJSON(manifestFile);
@@ -730,6 +767,18 @@ export class Maintenance {
         if (installed?.name !== PACKAGE || installed.version !== expected.version) {
           throw Error(`Installed plugin mismatch: expected ${PACKAGE}@${expected.version}, found ${installed?.name || "missing"}@${installed?.version || "unknown"}; backup retained.`);
         }
+        // A package manager can return success despite a file disappearing
+        // before registration. Check all shipped files, not just the entry.
+        const root = fs.realpathSync(path.join(this.profile, "node_modules", PACKAGE));
+        for (const rel of expected.archiveEntries) {
+          try {
+            const installedFile = assertNoLinkedDescendants(root, path.join(root, rel));
+            if (!fs.lstatSync(installedFile).isFile()) throw Error("not a regular file");
+            fs.accessSync(installedFile, fs.constants.R_OK);
+          } catch (cause) {
+            throw Error("安装文件缺失或不可读 " + rel + "。请检查文件权限和保护历史。原始错误 " + cause.message, {cause});
+          }
+        }
         await this.verifier(this.profile, expected);
         this.beat?.();
         // Only migrate references, never copy a stock configuration over the
@@ -739,7 +788,7 @@ export class Maintenance {
         if (readProfilePatch(this.profile).text !== patch.text) throw Error("配置被并发修改，未覆盖");
         const pkg = readJSON(manifestFile);
         if (!pkg) throw Error("安装后 profile package.json 无效");
-        if (fromLatest) {
+        if (fromRelease) {
           const spec = pkg.dependencies?.[PACKAGE];
           if (typeof spec !== "string" || !spec.startsWith("file:") ||
               fs.realpathSync(path.resolve(this.profile, spec.slice(5))) !== fs.realpathSync(file))
@@ -766,7 +815,7 @@ export class Maintenance {
           restart_required: true,
           preserved_settings: true,
           cleanup_warnings: cleanupWarnings,
-          note: (cleanupWarnings.length ? "清理未完成（" + cleanupWarnings.map(w => w.stage + ":" + w.code).join(", ") + "），残留已保留；安装结果已验证，不自动回滚。" : "") + "安装完成。请手动退出并重新打开 DSH，然后在左侧「Purge → 状态」点『应用』写入宿主补丁（写入前自动备份）。",
+          note: this.maintenanceNote(cleanupWarnings) + "安装完成。请手动退出并重新打开 DSH，然后在左侧「Purge → 状态」点『应用』写入宿主补丁（写入前自动备份）。",
         };
       } catch (e) {
         let recovery;
@@ -779,8 +828,15 @@ export class Maintenance {
 }
 export async function installWithDsh(file, manager, options = {}) {
   const runtime = resolveDshCli({ aiBase: manager.aiBase, ...options });
-  const layout = repairRuntimeForCli(runtime.cli);
-  if (!layout.ok) throw Error(`Desktop runtime repair failed: ${layout.error || layout.reason}; existing files retained.`);
+  // Recheck after staging/backup. A source changed since preflight must
+  // fail through the ordinary transaction recovery path.
+  const files = desktopPnpmFiles(runtime, manager.home);
+  if (files) manager.pnpmFallback = true;
+  return withDesktopPnpm(runtime, files, selected => installWithRuntime(file, manager, options, selected),
+    error => manager.runtimeWarnings?.push({stage:"temporary-pnpm", code:error.code || "CLEANUP_FAILED"}));
+}
+
+async function installWithRuntime(file, manager, options, runtime) {
   const profile = manager.profileName || path.basename(manager.profile);
   let target;
   try {
@@ -863,11 +919,11 @@ export async function download(url, max = 50 * 1024 * 1024, request, authoritati
 export async function releasedVersions() {
   const data = JSON.parse(
     (
-      await download(
+      await requestUpdate(
         `https://api.github.com/repos/${REPOSITORY}/releases?per_page=20`,
-        2 * 1024 * 1024,
+        {timeout:30000, maxBytes:2*1024*1024, retryMetadata:true, headers:{accept:"application/vnd.github+json"}}
       )
-    ).toString(),
+    ).body.toString(),
   );
   if (!Array.isArray(data)) throw Error("发行列表无效");
   return data
@@ -973,5 +1029,8 @@ export async function validateArchive(file, version) {
     ].includes(pkg.repository?.url)
   )
     throw Error("安装包身份与发行版本不一致");
-  return pkg;
+  // Use the archive inventory, never an author-supplied manifest field.
+  const archiveEntries = list.split(/\r?\n/).filter(name => name && !name.endsWith("/"))
+    .map(name => name.slice("package/".length));
+  return { ...pkg, archiveEntries };
 }

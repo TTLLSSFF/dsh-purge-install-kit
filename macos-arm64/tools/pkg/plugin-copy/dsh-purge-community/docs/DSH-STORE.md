@@ -23,9 +23,6 @@
 | 0.2.1-rc.1 / rc.2 / rc.3 | compatible | 既有支持版本及隔离宿主验证；见 README 兼容表、维护记录和 CI |
 | 0.2.1-rc.4 | unknown | 没有同等版本的完整证据，不由相邻版本推断 |
 | 0.2.1-rc.5 | compatible | [1.6.62 宿主源码验证](maintenance-1.6.62.md)与[1.6.63 实机诊断记录](maintenance-1.6.63.md)；属于作者宿主兼容声明 |
-| 0.2.2-rc.5 | compatible | 官方 2026-11-20 Windows 桌面构建：88 条目标源文件 `diagnose` 零漂移，`selfcheck` 25 层全绿、补丁 75/75 applied；macOS 未复测。见 [1.7.21 发行说明](releases/1.7.21.md) |
-| 0.3.0-rc.2 | compatible | 官方 nightly（2026-12-14）：在 0.3.0-rc.2 npm 运行时树上 81 条目标源文件零漂移；#13/#40 锚点按新源码改写，#55 改标记型。运行级 selfcheck 未在真实桌面安装上复测。见 [1.7.22 发行说明](releases/1.7.22.md) |
-| 0.3.0-rc.1 / alpha.1 | unknown | 未做锚点回归，不因相邻版本通过就标为兼容 |
 | 0.2.2-alpha.2 | unknown | 未完成该版本验证，不因版本范围命中就标为兼容 |
 
 范围描述目标宿主 API 发布线；精确版本状态才是市场的兼容声明。这里的 `compatible` 不代表每个平台、所有安装方式或所有功能均完成端到端验收。未提供本次固定 Commit 的逐版本 `dshOperations` 记录，市场应继续将安装/启动/卸载/回滚证据保留为 unknown，不能把旧记录自动挪到新 Commit。Windows Defender 检测是独立的安装环境问题，元数据不能豁免它。

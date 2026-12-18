@@ -122,7 +122,7 @@ function Find-Dsh {
 
 Say '============================================================'
 Say '  dsh-purge 一键安装（DeepSeek Harness 桌面版）'
-Say '  适配 DSH 0.2.2-rc.5 ; PowerShell 版：不受 bat 换行/编码影响'
+Say '  适配 DSH 0.3.0-rc.4 ; PowerShell 版：不受 bat 换行/编码影响'
 Say '============================================================'
 Say ''
 
@@ -165,7 +165,7 @@ $profileDir = Join-Path $env:DSH_HOME 'profiles\desktop'
 $localPlugins = Join-Path $env:DSH_HOME 'local-plugins'
 $pkgPlugin = Join-Path $root 'pkg\plugin-copy\dsh-purge-community'
 $pkgYaml = Join-Path $root 'pkg\plugin-copy\yaml'
-$tgzSrc = Join-Path $root 'pkg\dsh-purge-community-1.7.22.tgz'
+$tgzSrc = Join-Path $root 'pkg\dsh-purge-community-1.8.13.tgz'
 $register = Join-Path $root 'register-bundle.mjs'
 $driver = Join-Path $root 'apply-driver.mjs'
 
@@ -281,7 +281,7 @@ Copy-Item -LiteralPath $tgzSrc -Destination $localPlugins -Force
 
 Say '[3/6] 注册 profile bundle...'
 $env:ELECTRON_RUN_AS_NODE = '1'
-$tgzDest = Join-Path $localPlugins 'dsh-purge-community-1.7.22.tgz'
+$tgzDest = Join-Path $localPlugins 'dsh-purge-community-1.8.13.tgz'
 $p1 = Invoke-DshNode @($register, $profileDir, $tgzDest)
 if ($p1 -ne 0) { Bad ('[错误] 注册 bundle 失败，退出码 ' + $p1); Pause-End; exit 1 }
 

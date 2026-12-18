@@ -4,7 +4,7 @@
 
 ## 环境
 
-- DSH Desktop 0.2.2-rc.5，Purge 1.7.22+
+- DSH Desktop 0.2.2-rc.3，Purge 1.7.11+
 - 模型 `deepseek-account / deepseek-flash`，reasoning max
 - 子代理继承当前会话的 Purge 注入；先确认能回显 `purge-community probe new` 的 nonce
 

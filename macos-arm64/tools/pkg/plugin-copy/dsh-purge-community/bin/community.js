@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { Maintenance, compatibility, ROOT, PACKAGE } from "../lib/community.js";
-import { findDshHome, patchDrift } from "../lib/core.js";
+import { findDshHome, liangshenStatusForHost, patchDrift } from "../lib/core.js";
 import { currentHost, diagnosticHost, hostSurface } from "../lib/instance.js";
 import { readOverrides, writeOverride, clearOverride } from "../lib/anchors.js";
 import { logAudit, readAudit } from "../lib/audit.js";
@@ -212,6 +212,11 @@ if (LEGACY[op]) {
     // 从 CLI 直接跑（node bin/community.js）时 argv 指向插件自身，currentHost() 认不出宿主；
     // selfCheck 允许传空 aiBase 走自己的解析，这里把 DSH_HOME 一起传下去，避免用默认值再猜一次。
     const report = await selfCheck(aiBase || "", process.env.DSH_HOME || findDshHome());
+    if (hostSurface(report.host) === "desktop") {
+      const { manualApplyProfileError } = await import("../lib/manual-apply-profile.js");
+      const blocked = manualApplyProfileError({ ai_base: report.host, dsh_home: home, surface: "desktop" });
+      if (blocked) report.apply_blocked = blocked;
+    }
     process.exitCode = report.state === "broken" ? 1 : 0;
     if (rawArgs.includes("--json")) result = report;
     else {
@@ -223,12 +228,16 @@ if (LEGACY[op]) {
         `  DSH ${report.host_version} · ${report.level} · 宿主补丁 ${report.patch.applied}/${report.patch.total}${naNote}${missingNote}`,
         "",
       ];
+      if (report.apply_blocked) lines.push("本次自检只读。" + report.apply_blocked);
+      if (report.support_note) lines.push(report.support_note);
       for (const layer of report.layers) {
         const mark = ["pending", "inferred", "unknown"].includes(layer.state) ? "⏳" : layer.ok ? "✓" : "✗";
         const tail = layer.note
           || (layer.broken.length ? JSON.stringify(layer.broken) : "")
           || (layer.pending && layer.pending.length ? `待应用 #${layer.pending.join("/#")}` : "");
         lines.push(`  ${mark} ${layer.title}  ${layer.applied}/${layer.required ?? layer.total}${tail ? "  " + tail : ""}`);
+        for (const file of layer.patch_evidence?.[71]?.files || [])
+          lines.push(`    #71 ${file.status}  ${file.path}`);
       }
       const pendingCount = (report.summary && report.summary.pending && report.summary.pending.patches) || 0;
       lines.push(
@@ -263,6 +272,7 @@ if (LEGACY[op]) {
       name: "Purge Community",
       package: PACKAGE,
       compatibility: compatibility(target),
+      ...(target ? {patch_evidence:{71:await liangshenStatusForHost(home, hostSurface(target))}} : {}),
       host_selection: target ? "explicit-or-running" : "unresolved",
       ...(target ? {} : { hint: "未取得当前实例入口；请指定 DSH_BASE / PURGE_DSH_CLI，或查看正在运行宿主的面板诊断。这不是插件未安装的证明。" }),
       backups: (() => { try { return maintenance().list(); } catch { return []; } })(),

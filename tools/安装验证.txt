@@ -1,117 +1,51 @@
-安装验证（2026-12-16 v9 · 0.3.0-rc.2 适配）
-=========================================
-载荷：dsh-purge-community v1.7.22（官方 tgz，370 个文件，
-SHA256 7C9C4AEB0550ADE8A514E2CDB90CE022B5E64913987035E705C1683C72F03305）
+安装验证（2026-12-18 v10 · 插件 1.8.13 · DSH 0.3.0-rc.4 适配）
+============================================================
+载荷：dsh-purge-community v1.8.13（440 个文件，tgz 2,222,824 字节，
+SHA256 C23BD17DA23EA068D8D169F6F6401B86B5BC66875B113EF5B32F9B93F5D654BA）
+      上游 v1.8.13 + 本地 #72 新锚点适配（见下）。
 
-一、0.2.2-rc.5 适配验证（本机 Windows 11，官方桌面构建）
--------------------------------------------------------
-宿主：@deepseek-ai/dsh-desktop 0.2.2-rc.5，
-      resources\app 布局，app.asar 已解包（asar_still_sealed=false）
+一、本次改动（v10）
+-------------------
+1) 升级插件载荷 1.7.22 -> 1.8.13（上游 kingcharleslzy-ai/dsh-purge v1.8.13）。
+   上游 1.8.13 已适配 DSH 0.3.0-rc.4：兼容矩阵、rc.1~rc.4 布局识别、
+   macOS arm64 / Windows x64 官方签名原生模块登记（signed-sidecars.mjs）。
+2) #72 MESSAGES_SYSTEM_CURRENT 锚点更新（Windows 与 macOS 通用）：
+   0.3.0-rc.2 与 rc.4 的 @deepseek-ai/dsh-llm-deepseek/lib/index.js 是该结构：
+     if (text.length === 0) continue;
+     if (inHistory && messages.length > 0) systemUpdates.push({ ... });
+     else historySystem = [historySystem, text].filter(Boolean).join("\n\n");
+   旧锚点（return unsupported("empty in-history system update")）两端都不再匹配；
+   Mac 干净宿主上 #72 显示 skipped 即此原因（不是 Mac 专有问题）。
+   处理：在 #72 的 replacements 中保留旧锚点并追加 0.3.0 新锚点，替换为
+   if (text.length > 0) historySystem = text; // [dsh-purge] messages system field keeps the current prompt
+   验证：对 @deepseek-ai/dsh-llm-deepseek 0.3.0-rc.2 与 0.3.0-rc.4 的 npm 包
+   （两者 lib/index.js 字节相同，sha256 01957ea1...）应用：changed=true、marker 写入、
+   二次应用无变化（幂等）、旧锚点样例仍可应用。
 
-  diagnose --json   checked=88  drifted=0
-                    仅 #76 预设条目标 skipped（本机预设正文无需处理）
-  selfcheck --json  ok=true  qualified=true  level=qualified
-                    host 22/22 · runtime 1/1 · config 1/1 · layout 1/1
-                    pending 0 · uncertain 0 · broken 0
-  patch             applied=75 / total=75；all=88
-                    na=8 · skipped=2 · disabled=2 · not_applicable=13
-                    partial=0 · missing_file=0 · off=0
-  status            "DSH 0.2.2-rc.5：逐条补丁锚点已回归验证，可直接应用"
+二、DSH 0.3.0-rc.4 适配验证（本机 Windows 11 · 官方 Windows x64 stable 包）
+----------------------------------------------------------------------------
+  来源：https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.4-win-x64.exe
+        官方 feed sha512 校验通过（v17xQYa8...）；7za 解包后用插件 extract-asar 解成 app。
+  compatibility()           qualified=true  host_version=0.3.0-rc.4
+  patchDrift（原始未打补丁）
+                             checked=73  drifted=0  optionalDrift=0
+                             chained=1（#88 等 #87）  missing=1（#83，验证目录非标准布局所致）
+  applyPatches              applied=49  already=8  failed=0  soft=73
+  应用后                    #72=applied
 
-说明：config 层只有在 profiles\ 下存在多个备份目录时需要显式 DSH_PROFILE=desktop
-      才能唯一确定当前 profile；不传会显示 unknown（不是故障）。
-
-二、载荷一致性
---------------
-  pkg\plugin-copy 与 tgz 解包逐文件对比：370 vs 370，diff 0 行
-  本机 profile 已装副本与 pkg\plugin-copy 逐文件对比：diff 0 行
-  pkg\ 与 local-plugins\ 两份 tgz 的 SHA256 一致
-  tgz 内不含 node_modules，版本号 1.7.22、dshTarget 0.3.0-rc.2
-
-三、注册与磁盘版本
+三、分发载荷一致性
 ------------------
-  profile 依赖：file:<DSH_HOME>/local-plugins/dsh-purge-community-1.7.22.tgz
-                 （<DSH_HOME> 由 setup.ps1 运行时取自环境变量，默认 %USERPROFILE%\.dsh；
-                   装到谁的机器上就写成谁的绝对路径，不含固定用户名）
-  dsh.profile.bundles 含 dsh-purge-community
-  node_modules/dsh-purge-community/package.json -> version 1.7.22
-  dsh.compatibility.dshReleases["0.2.2-rc.5"] = compatible
-  dsh.compatibility.dshReleases["0.2.2-rc.4"] = unknown（显式保留未知）
+  tools/pkg 与 macos-arm64/tools/pkg 两份 plugin-copy 均为 npm pack 的 1.8.13 内容（440 文件）。
+  两份 dsh-purge-community-1.8.13.tgz 字节一致，SHA256 C23BD17D...；
+  旧的 1.7.22 tgz 已从两份 tools/pkg 移除。
+  tgz 内 package/lib/patches/new-tools.mjs 与 plugin-copy 一致（#72 两个锚点）。
 
-本轮未做的事（避免误读）：
-  - 未重启 DSH：插件版本要重启后才加载，当前进程仍是旧版已加载模块。
-  - 未重跑 apply：补丁定义未变，宿主侧已是 75/75 applied，只需重启。
-  - 未做隔离机全新部署演练：那属于 v7 记录，本轮验证覆盖锚点、自检、载荷一致性。
-
-四、对方怎么确认
-----------------
-  1) 双击 一键安装.bat（顶层唯一入口），等窗口自己关
-  2) 打开 DSH，左侧出现 Purge 即部署完成
-  3) 想核对版本/补丁：在上面的 DSH 里让 AI 运行
-       purge-community selfcheck --json
-     看到 qualified=true、applied=total、broken=0 即正常
-  4) 出错把窗口内容 + install-log.txt 发回
-
-五、2026-11-20 编码修复（他机报错"不是内部或外部命令"）
-------------------------------------------------
-  现象：别的电脑双击 一键安装.bat 报一堆
-        'pSeek' / 'xit' / 'lss' / 'LDSH_DIR' 不是内部或外部命令，
-        中文显示成 閮ㄧ讲澶辫触锛宻etup.ps1 这种乱码。
-  根因：cmd 按系统代码页(936)读取 .bat 文件，而文件本身是 UTF-8，
-        多字节中文被拆开后把同一行的后续字符吞掉，语句结构被打散，
-        行内片段于是被当成命令执行。chcp 65001 只改控制台输出代码页，
-        不改变批处理文件的解析方式，所以救不回来。
-  修复：全部 .bat 与用户可见 .txt 改为 ANSI(GBK) 编码 + CRLF，
-        chcp 65001 改为 chcp 936。
-  验证：同内容 GBK+CRLF 脚本在 cmd 下跑通中文、%变量%、goto、括号块、
-        for、set /p、管道、errorlevel、!延迟变量!，stderr 为空；
-        打包后解包复查：7 个 bat 与 5 个 txt 全部 GBK 可解码、bare_LF=0。
-
-六、2026-12-16 · 0.3.0-rc.2 适配
---------------------------------
-  宿主源码：官方 npm 运行时树 @deepseek-ai/dsh@0.3.0-rc.2 + 663 个依赖包
-            （@deepseek-ai/* 388 个，与桌面版 resources\app\dsh 同布局）。
-  修前：checked 81 / drifted 3（#13 #40 #55）
-  修后：checked 81 / drifted 0；level=qualified；kernel.qualified=true
-        #13 改认 "unsupported sandbox escalation …" 新文案
-        #40 改认 presentation 结构（completeSection 事后赋值）
-        #55 inHistory 已被宿主 systemPromptUpdate 取代，改为标记型
-  #71 的 missing 指向第三方「梁神」预设，运行时树里没有该插件，属环境差异。
-
-  本机 0.2.2-rc.5 回归：selfcheck 73/75（pending #71 #24）。
-  对照：同环境用 1.7.21 旧包跑，同样是 73/75、同样 pending #71 #24 ——
-  原因是本机 .agent-presets 下的梁神预设已被删除（strictFiles 把缺失判 pending），
-  与本版改动无关。
-
-  未做：真实 0.3.0-rc.2 桌面安装上的运行级 selfcheck；桌面壳换包在 0.3.0 上的复测。
-
-七、2026-12-16 · 客户端升到 0.3.0-rc.2 后的真机复检
--------------------------------------------------
-  背景：官方更新会重新封包 app.asar（244,547,552 字节，2026-12-14 构建），
-        解包目录 resources\app 被清掉，旧补丁全部失效。
-
-  解包失败修复（本次新增）：
-    首跑 apply 报「unexpected entry type, size or link target:
-    lib/native/win32-x64/frame-forwarding.node」。
-    原因：asar 头对 unpacked 条目的 size/integrity 已过期 —— 头里记 211968 字节、
-    SHA256 c3443cd7…，磁盘 app.asar.unpacked 里的实际文件是 222704 字节、哈希不同；
-    另有合法 0 字节条目（koffi/doc/unions.md）。
-    处理：extract-asar 的 verifyStagedAsar 对 info.unpacked 条目只要求「存在且是普通
-    文件」，不再拿过期头值做硬判定（复制失败由 copyFileSync 自己抛错）。
-
-  真机结果（解包后、换包前）：
-    selfcheck  host 22/22 · runtime 1/1 · config 1/1 · patch applied 70/70
-               level=qualified · host=0.3.0-rc.2
-               仅 layout 层 broken（asar still sealed，换包前属预期）
-    apply      applied=3 already=70 soft=15 failed=0
-
-  四条边缘补丁的处置：
-    #72 MESSAGES_SYSTEM_CURRENT      0.3.0 改成 if/else 两行结构，按新代码重写锚点
-    #62 OFFICIAL_TOOL_ASK_FAILOPEN   pipeline 不再 ctx.get("approval")，审批改由各 tool 自取
-    #87/#88 HUNG_PROMPT_*            step 不再先 renderPrompt(assembly)，机制改写
-    #91 BROWSER_COOKIE_NAME_IGNORE_PORT  client-connection 不再按 authority 派生 cookie 名
-    后四条标 optional + settleWhenAbsent + silentWhenMissing：目标代码消失即不适用，
-    不再让自检误报 broken（诊断里仍可在 optionalDrift 看到）。
-
-  换包：新增 tools\swap-asar.ps1 与根目录「换包并重启.bat」，
-        只做「确认解包目录存在 → 关闭 DSH → app.asar 改名备份 → 重新启动」。
+四、历史要点
+------------
+  2026-12-16  v9：插件 1.7.22 适配 DSH 0.3.0-rc.2（#13/#40/#55 锚点改写，其余可选补丁
+                  settleWhenAbsent）；Windows 真机 applied=70/8/soft=15/failed=0。
+  2026-12-18  macOS 真机（M1 Pro / macOS 15.7.9 / DSH 0.3.0-rc.2）安装成功：
+                  purge_status 运行入口指向解包目录；补丁 63/72 applied、0 pending；
+                  9 项跳过中只有 #72（optional）与 Windows 不同 -> 促成上述锚点修复。
+  2026-11-20  v8：0.2.2-rc.5 适配；.bat/.txt 全部改 ANSI(GBK)+CRLF，修掉 cmd 936 吞字。
+  更早版本（v1~v7）验证记录见项目仓库历史。

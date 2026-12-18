@@ -6,8 +6,8 @@
 给 DeepSeek Harness 桌面版装 [dsh-purge-community](https://www.npmjs.com/package/dsh-purge-community) 的可分发包：
 **Windows 双击 `.bat`、macOS（Apple Silicon）双击 `.command`**，自动完成「找 DSH → 装插件 → 解包 app.asar → 打宿主补丁 → 换包 → 启动」。
 
-- 插件版本：`1.7.22`
-- 适配宿主：DSH `0.3.0-rc.2`（兼容 `0.2.2-rc.5 / rc.3 / rc.2 / rc.1 / 0.2.1-rc.x`）
+- 插件版本：`1.8.13`（上游 v1.8.13 + 本地 #72 新锚点适配）
+- 适配宿主：DSH `0.3.0-rc.4`（兼容 `0.3.0-rc.1 ~ rc.4`、`0.2.2-rc.5 / rc.3 / rc.2 / rc.1`、`0.2.1-rc.x`）
 - 构建产物不入库，由 GitHub Actions 统一打包
 
 ## 用哪一个
@@ -29,7 +29,7 @@ Release 页面（[releases](https://github.com/TTLLSSFF/dsh-purge-install-kit/re
 │   ├─ setup.ps1 / uninstall.ps1 / selfcheck.ps1 / swap-asar.ps1
 │   ├─ apply-driver.mjs           解包 asar + 打补丁（由 setup 调用）
 │   ├─ pack-windows.py            打 Windows 包（CI 与本地共用）
-│   └─ pkg/                       dsh-purge-community 1.7.22 + yaml + 最小 pnpm 运行时
+│   └─ pkg/                       dsh-purge-community 1.8.13 + yaml + 最小 pnpm 运行时
 ├─ macos-arm64/                   macOS 实现（bash 3.2 + 同一套 mjs）
 │   ├─ 一键安装.command / 自检.command / 卸载.command / 换包并重启.command
 │   ├─ tools/{lib,setup,uninstall,selfcheck,swap-asar}.sh
@@ -89,7 +89,7 @@ macOS 上也可以直接跑（`python3`），产物与 CI 一致。
 
 ## 已知限制
 
-- **macOS 真机尚未端到端验证**：脚本按与 Windows 版一一对应的流程编写，macOS 相关分支（`.app` 定位、`osascript` 退出、提权、重签）有失败兜底与手动命令，但需要一台 arm64 Mac 首跑确认。构建记录见 `macOS打包说明.md`。
+- **macOS / 0.3.0-rc.4 验证范围**：2026-12-18 已在 Apple M1 Pro / macOS 15.7.9 / DSH 0.3.0-rc.2 上完成真机安装（运行入口指向解包目录、补丁 63/72 applied、0 pending；当时插件 1.7.22 的可选 #72 跳过，已在 1.8.13 补 0.3.0 新锚点）。插件 1.8.13 的 DSH 0.3.0-rc.4 适配在官方 Windows x64 rc.4 解包副本上回归通过（drifted 0、apply failed 0），未在 arm64 Mac + rc.4 真机上复测。构建记录见 `macOS打包说明.md`。
 - macOS 只支持 Apple Silicon（arm64）；Intel 机器不适用。
 - 修改官方 app 内部文件会让原签名失效，安装脚本会 ad-hoc 重签；如果 DSH 后续自动更新，需要重新双击「换包并重启」。
 - 安装需要关闭正在运行的 DSH（会提示保存对话）。

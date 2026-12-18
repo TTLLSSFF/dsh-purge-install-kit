@@ -66,8 +66,7 @@ function isPluginDraft(text) {
 
 function isRewindMarkerEvent(event) {
   if (!event || event.type !== "user/message") return false;
-  const id = event.data?.id;
-  return typeof id === "string" && id.startsWith("rewind-");
+  return !!event.data && isRewindDerivedMessage(event.data);
 }
 
 function isHumanUserEvent(event) {
@@ -220,7 +219,8 @@ export function planRewind(events) {
 export function isRewindDerivedMessage(message) {
   if (!message) return true;
   const id = message.id;
-  return typeof id === "string" && id.startsWith("rewind-");
+  return message.role === "user" && typeof id === "string" && id.startsWith("rewind-") &&
+    Array.isArray(message.content) && message.content.length === 0;
 }
 
 /** 只拿掉 fromSeq 及之后的表面节点。系统提示停在节点 0 时不动它。前面连续的回退空标记一并清掉，避免下一次发送还带着上一轮。 */
@@ -403,16 +403,23 @@ function invalidateDerivedCache(session) {
   try { session.derivedGeneration = -1; } catch { /* ignore */ }
 }
 
-export function wrapSessionDeriveMessages(session) {
-  if (!session || typeof session.deriveMessages !== "function" || session.__dshPurgeRewindDerive) return session;
-  const orig = session.deriveMessages.bind(session);
-  session.deriveMessages = function deriveMessagesWithoutRewind() {
+export function wrapSessionDeriveMessages(session, active = () => true) {
+  if (!session || typeof session.deriveMessages !== "function") return session;
+  if (session.__dshPurgeRewindDerive) {
+    if (typeof session.__dshPurgeRewindDerive === "object" && !session.__dshPurgeRewindDerive.active())
+      session.__dshPurgeRewindDerive.active = active;
+    return session;
+  }
+  const binding = {active};
+  const orig = session.deriveMessages;
+  session.deriveMessages = function deriveMessagesWithoutRewind(...args) {
     // 抛错不能改成空数组。空历史仍会发出请求，界面停在进行中，模型没有可答的内容。
-    const messages = orig();
+    const messages = orig.apply(this,args);
+    if (!binding.active()) return messages;
     if (!Array.isArray(messages)) return [];
     return messages.filter((message) => !isRewindDerivedMessage(message));
   };
-  session.__dshPurgeRewindDerive = true;
+  session.__dshPurgeRewindDerive = binding;
   return session;
 }
 
@@ -580,7 +587,8 @@ async function doRewindOneSession(ctx, controller, sessionId, options = {}) {
   if (!plan.ok) return plan;
 
   await disarmRewoundSession(ctx, sessionId);
-  const session = wrapSessionDeriveMessages(liveSession(ctx, sessionId));
+  const session = liveSession(ctx, sessionId);
+  if (!options.scoped) wrapSessionDeriveMessages(session);
   let cleared = false;
   try {
     cleared = clearModelHistory(session, plan.text, plan.fromSeq, plan.promptSeq);
@@ -641,7 +649,7 @@ export async function analyzeRewind(ctx, sessionId) {
   }
 }
 
-export async function applyRewind(ctx, sessionId, mode) {
+export async function applyRewind(ctx, sessionId, mode, options = {}) {
   if (!sessionId) return { ok: false, error: "没有当前会话" };
   const controller = service(ctx, "sessionController");
 
@@ -665,7 +673,7 @@ export async function applyRewind(ctx, sessionId, mode) {
       return { ...result, sourceId: sessionId, mode: "round" };
     }
 
-    const result = await rewindOneSession(ctx, controller, sessionId);
+    const result = await rewindOneSession(ctx, controller, sessionId, options);
     if (!result.ok) return result;
     return { ...result, sourceId: sessionId, mode: "once" };
   } catch (err) {
