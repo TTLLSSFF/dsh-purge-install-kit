@@ -78,9 +78,12 @@ if [ -n "$RES" ]; then
 
   # ---------- 4. 权限 ----------
   add "[4] 权限"
-  if probe_writable "$RES"; then t 1 "Contents/Resources 可写（换包/解包需要）"; else
-    t 0 "Contents/Resources 不可写（装在 /Applications 时需要 sudo/Rosetta 之外的提权）"
-    add "         -> 一键安装会自动提权（提示输入登录密码）"
+  if probe_writable "$RES"; then
+    t 1 "Contents/Resources 可写（换包/解包需要）"
+    add "         -> 可直接安装，不需要管理员密码"
+  else
+    t 0 "Contents/Resources 不可写（换包/解包需要管理员权限）"
+    add "         -> 一键安装会自动提权（sudo 提示输入登录密码）"
   fi
   DSH_HOME_PROBE=$(resolve_dsh_home)
   mkdir -p "$DSH_HOME_PROBE" 2>/dev/null || true
@@ -89,8 +92,9 @@ if [ -n "$RES" ]; then
 
   # ---------- 5. 签名 ----------
   add "[5] 代码签名（改过 Resources 后需要重签）"
+  add "  Bundle ID: $(app_bundle_id "$APP")"
   if command -v codesign >/dev/null 2>&1; then
-    SIGN=$(codesign -dv "$APP" 2>&1 | head -n 3 | tr '\n' ' ')
+    SIGN=$(codesign -dv "$APP" 2>&1 | grep -E 'Identifier=|Format=|Signature=|Authority=|TeamIdentifier=' | head -n 5 | tr '\n' ' ')
     add "  $SIGN"
     t 1 "codesign 可用"
   else

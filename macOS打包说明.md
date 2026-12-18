@@ -61,15 +61,29 @@ dsh-purge-install-kit-macos-arm64/
   - 全包搜索 `15613`、`C:\Users`、`D:\Files`、`AppData\Local\Programs` 均 0 命中；
   - 包内无 `install-log.txt`；pnpm 载荷已剔除 `.exe/.cmd/.bat/.ps1` 与 `win32-x64` 原生模块。
 
+## 真机记录（2026-12-18）
+
+一台 Apple Silicon Mac（Apple M1 Pro，macOS 15.7.9，DSH 0.3.0-rc.2 装在 `/Applications`）跑 `自检.command` 的结果：
+
+- 8 段自检全部 `[OK]`：主程序与外层都是 arm64；`Contents/Resources/runtime` 自带 pnpm 11.28.5（node 24.22.3），安装时不需要补 pnpm。
+- `app.asar` 密封、`app` 目录不存在、无 asar 备份 —— 首次安装前状态。
+- `Contents/Resources` 与 `~/.dsh` 均可写 → 免管理员密码，不会走 `reexec_as_root` 提权分支。
+- `codesign -dv`：`Identifier=com.deepseek.dsh`、`Format=app bundle with Mach-O thin (arm64)`；quarantine 只有 `com.apple.macl com.apple.provenance`。
+- 磁盘剩余 14Gi。
+
+据此修正：`lib.sh` 的 `quit_app` 原先兜底 bundle id 写成 `com.deepseek.harness`（并不存在），改为从 `Info.plist` 读 `CFBundleIdentifier`（真机为 `com.deepseek.dsh`）并排在 app 名之前；`selfcheck.sh` 增加 Bundle ID 行与 `Signature/Authority` 摘要。
+
+另：同日真机首跑 `一键安装.command` 暴露了 macOS bash 3.2 下 `"$APP）"` 的变量粘连（`line 123: APP… unbound variable`），已在 v1.7.23 修复（全量改 `${VAR}` + `tools/ci/check-bash-utf8.py` 静态守卫）。
+
 ## 未验证（必须真机确认）
 
 这台打包机是 Windows，没有 macOS 真机，以下只在代码层面对齐、未端到端跑过：
 
-1. 官方 macOS 版 `DeepSeek Harness.app` 的 `Contents/Resources` 是否也是 `app.asar` + `app/` 结构（插件按 `app.asar` 优先、`app` 次之探测，两者都支持）。
+1. ~~官方 macOS 版 `Contents/Resources` 是否也是 `app.asar` 结构~~ → 真机自检已确认 `app.asar` 在 `Contents/Resources`（密封态）；解包、补丁是否能被 Electron 加载仍待安装验证。
 2. `osascript` 退出与 `pkill -f <exe>` 的匹配（按完整主可执行路径，理论上不会误杀）。
 3. ad-hoc 重签是否足以让改过 `Resources` 的官方 app 正常启动（失败时脚本会回退 `--deep`，再失败给出手动命令）。
 4. `/Applications` 下 app 的提权路径（`sudo env HOME=...`）与 `sudo -u <user> open` 的真实行为。
-5. DSH 自带 `resources/runtime` 是否缺 pnpm（缺则从包内补，补的是 11.28.5 纯 JS）。
+5. ~~DSH 自带 `resources/runtime` 是否缺 pnpm~~ → 真机自带 pnpm 11.28.5，不缺。
 
 ## 真机首跑建议
 

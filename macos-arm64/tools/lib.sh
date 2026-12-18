@@ -88,6 +88,15 @@ app_version() {
   printf '%s\n' "${v:-未知}"
 }
 
+# 从 Info.plist 取 CFBundleIdentifier（真机实测官方 app 是 com.deepseek.dsh）。
+app_bundle_id() {
+  local app="$1" id=""
+  if [ -f "$app/Contents/Info.plist" ] && [ -x /usr/libexec/PlistBuddy ]; then
+    id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null | tr -d '\r')
+  fi
+  printf '%s\n' "${id:-com.deepseek.dsh}"
+}
+
 # 用 app 自带的 Electron 以 node 模式跑脚本（macOS 没有 guaranteed 的独立 node）。
 # 用法：dsh_node "$EXE" script.mjs [args...]
 dsh_node() {
@@ -111,10 +120,12 @@ quit_app() {
     return 0
   fi
   say "      正在请求 DSH 退出（请先保存对话）..."
-  local aname
+  local aname bid
   aname=$(basename "$app" .app)
-  osascript -e "tell application \"$aname\" to quit" >/dev/null 2>&1 || \
-    osascript -e 'tell application id "com.deepseek.harness" to quit' >/dev/null 2>&1 || true
+  bid=$(app_bundle_id "$app")
+  # 先按 bundle id（真机实测 com.deepseek.dsh），再按 app 名兜底；都失败就等 12 秒后 kill。
+  osascript -e "tell application id \"$bid\" to quit" >/dev/null 2>&1 || \
+    osascript -e "tell application \"$aname\" to quit" >/dev/null 2>&1 || true
   while [ "$i" -lt 24 ]; do
     if ! app_running "$exe"; then
       say "      DSH 已退出"
