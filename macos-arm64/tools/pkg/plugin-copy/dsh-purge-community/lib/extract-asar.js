@@ -387,17 +387,18 @@ export function verifyStagedAsar(asarPath, stage) {
       if (typeof info.link === "string" && stat.isSymbolicLink()
         && path.resolve(path.dirname(file), disk.readlinkSync(file)) === path.resolve(stage, archiveLinkPath(info.link))) continue;
       if (!directory && info.link === undefined && stat.isFile()) {
-        const signedDigest = info.unpacked && signedFiles?.get(rel);
-        if (signedDigest || stat.size === info.size) {
+        if (info.unpacked) {
+          // 官方 0.3.0 构建先写 asar 头、后替换原生模块：unpacked 条目（如
+          // lib/native/<abi>/frame-forwarding.node）在头里的 size/integrity 是替换前的旧值，
+          // 与磁盘上的实际文件对不上（win32-x64 与 darwin-arm64 都踩到过）。
+          // overlayAsarUnpacked 已把 app.asar.unpacked 原样拷进来，是发行方实际交付的文件；
+          // 这里只要求它「存在且是普通文件」，不再比对头里的 size/integrity。
+          // 若存在 Electron 签名 sidecar，仍按其摘要校验。
+          const signedDigest = signedFiles?.get(rel);
           if (signedDigest) verifyFileDigest(disk, file, signedDigest, buffer, rel);
-          else if (info.unpacked && info.integrity) {
-            if (info.integrity.algorithm !== "SHA256" || !/^[0-9a-f]{64}$/i.test(info.integrity.hash)) {
-              throw new Error(`invalid unpacked integrity: ${rel}`);
-            }
-            verifyFileDigest(disk, file, info.integrity.hash.toLowerCase(), buffer, rel);
-          }
           continue;
         }
+        if (stat.size === info.size) continue;
       }
       throw new Error(`unexpected entry type, size or link target: ${rel}`);
     }

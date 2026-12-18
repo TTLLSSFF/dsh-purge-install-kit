@@ -73,6 +73,8 @@ dsh-purge-install-kit-macos-arm64/
 
 据此修正：`lib.sh` 的 `quit_app` 原先兜底 bundle id 写成 `com.deepseek.harness`（并不存在），改为从 `Info.plist` 读 `CFBundleIdentifier`（真机为 `com.deepseek.dsh`）并排在 app 名之前；`selfcheck.sh` 增加 Bundle ID 行与 `Signature/Authority` 摘要。
 
+另：同日 16:19 安装日志（v1.7.24）走到 `[2/6]` 解包时失败：`unexpected entry type, size or link target: lib/native/darwin-arm64/frame-forwarding.node`。原因与 Windows 0.3.0-rc.2 相同——官方构建先写 asar 头、后替换 `app.asar.unpacked` 里的原生模块，头里记录的 size/integrity 是旧值。已把 `lib/extract-asar.js` 的 `verifyStagedAsar` 改为：`unpacked` 条目「存在且是普通文件」即通过（有签名 sidecar 时仍校验摘要），packed 条目仍严格比对 size；两份 plugin-copy 与 `dsh-purge-community-1.7.22.tgz` 同步重打。最小 asar 单测：unpacked 尺寸过期通过、packed 尺寸不符仍报错。
+
 另：同日真机首跑 `一键安装.command` 暴露了 macOS bash 3.2 下 `"$APP）"` 的变量粘连（`line 123: APP… unbound variable`），已在 v1.7.23 修复（全量改 `${VAR}` + `tools/ci/check-bash-utf8.py` 静态守卫）。
 
 ## 未验证（必须真机确认）
