@@ -170,7 +170,8 @@ reexec_as_root() {
   say ""
   warn "  DSH 装在系统目录，修改需要管理员权限；下面会提示输入你的登录密码。"
   logline "reexec with sudo: $abs"
-  exec sudo env "HOME=$HOME" "ORIG_USER=$(id -un)" "DSH_HOME=${DSH_HOME:-}" "$abs" "$@"
+  # 用 /bin/bash 显式启动，避免解压丢了脚本执行位时提权重跑失败
+  exec sudo env "HOME=$HOME" "ORIG_USER=$(id -un)" "DSH_HOME=${DSH_HOME:-}" /bin/bash "$abs" "$@"
 }
 
 # 提权跑完后，把本次写进用户目录的文件交还用户（否则以后 DSH/pnpm 改不动）。

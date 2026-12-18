@@ -70,6 +70,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 2026-12-18 真机事故：`"$APP）"` 在 macOS bash 3.2 下被解析成变量名 APP+全角字节，
+      # 报 `APP: unbound variable`；bash 5 的 bash -n 不会复现，只能静态挡。
+      - name: bash 兼容性守卫（$VAR 后不能紧跟中文、无 bash 4+ 语法）
+        run: python3 tools/ci/check-bash-utf8.py
+
       - name: bash 语法检查（runner 自带 bash）
         run: |
           set -e

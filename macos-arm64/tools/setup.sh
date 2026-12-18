@@ -62,7 +62,7 @@ if [ -z "$APP" ]; then
 fi
 EXE=$(app_exe "$APP" || true)
 if [ -z "$EXE" ]; then
-  bad "  找到了 $APP，但读不出主可执行文件（Info.plist 缺 CFBundleExecutable）"
+  bad "  找到了 ${APP}，但读不出主可执行文件（Info.plist 缺 CFBundleExecutable）"
   logline "ERR exe not found in $APP"
   pause_end
   exit 1
@@ -87,7 +87,7 @@ if [ "$MACH" != "arm64" ]; then
   warn "  [提示] 当前 shell 不是 arm64（可能开了 Rosetta）。本包面向 M 系列，继续但可能不适用。"
 fi
 if [ -n "$APP_ARCH" ] && ! printf '%s' "$APP_ARCH" | grep -q "arm64"; then
-  warn "  [提示] 这个 app 里没有 arm64 切片（$APP_ARCH）；这是 Intel 版，本包不适用。"
+  warn "  [提示] 这个 app 里没有 arm64 切片（${APP_ARCH}）；这是 Intel 版，本包不适用。"
 fi
 
 # ---------- 0.2 权限 ----------
@@ -120,7 +120,7 @@ logline "DSH_HOME=$DSH_HOME"
 say ""
 say "  将要执行："
 say "    1) 检查/补齐 resources/runtime 的 pnpm（缺才补）"
-say "    2) 退出 DSH（$APP）"
+say "    2) 退出 DSH（${APP}）"
 say "    3) 安装插件到 $PROFILE/node_modules"
 say "    4) 注册 profile bundle"
 say "    5) 解包 app.asar 并打补丁（约 3-10 分钟）"
@@ -200,7 +200,7 @@ dsh_node "$EXE" "$HERE/apply-driver.mjs" 2>&1 | tee -a "$LOG"
 RC=${PIPESTATUS[0]:-1}
 say ""
 if [ "$RC" != "0" ]; then
-  bad "  [错误] 补丁应用失败，退出码 $RC（详情见上方输出与 $LOG）"
+  bad "  [错误] 补丁应用失败，退出码 ${RC}（详情见上方输出与 ${LOG}）"
   logline "ERR apply exit=$RC"
   pause_end
   exit 1
@@ -258,7 +258,7 @@ fi
 xattr -dr com.apple.quarantine "$APP" >/dev/null 2>&1 || true
 
 # ---------- 7. 启动 + 自检 ----------
-fix_user_owner "$DSH_HOME/prompt-inject.md" "$DSH_HOME/dsh-purge" "$PROFILE"
+fix_user_owner "$DSH_HOME/prompt-inject.md" "$DSH_HOME/dsh-purge" "$PROFILE" "$LOG"
 say "[7/7] 启动 DSH ..."
 if [ "$SKIP_HOST" = "1" ]; then
   say "  演练模式：跳过启动。"
