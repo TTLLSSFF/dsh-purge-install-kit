@@ -1,32 +1,28 @@
-安装验证（2026-12-18 v10 · 插件 1.8.13 · DSH 0.3.0-rc.4 适配）
+安装验证（2026-12-28 v11 · 插件 1.9.5 · DSH 0.4.0-rc.1 适配）
 ============================================================
-载荷：dsh-purge-community v1.8.13（440 个文件，tgz 2,222,824 字节，
-SHA256 C23BD17DA23EA068D8D169F6F6401B86B5BC66875B113EF5B32F9B93F5D654BA）
-      上游 v1.8.13 + 本地 #72 新锚点适配（见下）。
+载荷：dsh-purge-community v1.9.5（479 个文件，tgz 2,621,928 字节，
+SHA256 B09CBC40EDE42C7308D1A9253DF8BAE538880F1F6632139D0B57687A3762B48C）
+      上游 v1.9.5 + 本地 #72 新锚点适配（见下）。
 
-一、本次改动（v10）
+一、本次改动（v11）
 -------------------
-1) 升级插件载荷 1.7.22 -> 1.8.13（上游 kingcharleslzy-ai/dsh-purge v1.8.13）。
-   上游 1.8.13 已适配 DSH 0.3.0-rc.4：兼容矩阵、rc.1~rc.4 布局识别、
-   macOS arm64 / Windows x64 官方签名原生模块登记（signed-sidecars.mjs）。
-2) #72 MESSAGES_SYSTEM_CURRENT 锚点更新（Windows 与 macOS 通用）：
-   0.3.0-rc.2 与 rc.4 的 @deepseek-ai/dsh-llm-deepseek/lib/index.js 是该结构：
-     if (text.length === 0) continue;
-     if (inHistory && messages.length > 0) systemUpdates.push({ ... });
-     else historySystem = [historySystem, text].filter(Boolean).join("\n\n");
-   旧锚点（return unsupported("empty in-history system update")）两端都不再匹配；
-   Mac 干净宿主上 #72 显示 skipped 即此原因（不是 Mac 专有问题）。
-   处理：在 #72 的 replacements 中保留旧锚点并追加 0.3.0 新锚点，替换为
-   if (text.length > 0) historySystem = text; // [dsh-purge] messages system field keeps the current prompt
-   验证：对 @deepseek-ai/dsh-llm-deepseek 0.3.0-rc.2 与 0.3.0-rc.4 的 npm 包
-   （两者 lib/index.js 字节相同，sha256 01957ea1...）应用：changed=true、marker 写入、
-   二次应用无变化（幂等）、旧锚点样例仍可应用。
+1) 升级插件载荷 1.8.13 -> 1.9.5（上游 kingcharleslzy-ai/dsh-purge v1.9.5）。
+   上游 1.9.1 起适配 DSH Desktop 0.4.0-rc.1：识别 0.4.0 会话模块布局、
+   登记 official stable/develop 归档核对、记录 0.4.0-rc.1 Windows runtime
+   与 sidecar 校验；1.9.5 为本轮最新修复（会话容错 / off-start retry 等）。
+2) #72 MESSAGES_SYSTEM_CURRENT 新锚点在 1.9.5 上继续保留（上游仍只有旧锚点）：
+   0.4.0-rc.1 的 @deepseek-ai/dsh-llm-deepseek/lib/index.js（137,664 字节）
+   中 #72 相关结构与 0.3.0-rc.4 相同（if (text.length === 0) continue;
+   if (inHistory && messages.length > 0) systemUpdates.push({...});
+   else historySystem = [...].join("\n\n")）；新锚点精确命中 1 次。
+   处理：在 #72 replacements 中保留旧锚点 + 追加 0.4.0-rc.1 适用新锚点。
 
-二、DSH 0.3.0-rc.4 适配验证（本机 Windows 11 · 官方 Windows x64 stable 包）
+二、DSH 0.4.0-rc.1 适配验证（本机 Windows 11 · 官方 Windows x64 stable 包）
 ----------------------------------------------------------------------------
-  来源：https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.4-win-x64.exe
-        官方 feed sha512 校验通过（v17xQYa8...）；7za 解包后用插件 extract-asar 解成 app。
-  compatibility()           qualified=true  host_version=0.3.0-rc.4
+  来源：https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.4.0-rc.1-win-x64.exe
+        （313,304,568 字节；sha512 eswAw7Eo... 与官方 feed 一致）；
+        7za 解包后用插件 extract-asar 解成 app（21,821 文件 + overlay 1,756）。
+  compatibility()           qualified=true  host_version=0.4.0-rc.1
   patchDrift（原始未打补丁）
                              checked=73  drifted=0  optionalDrift=0
                              chained=1（#88 等 #87）  missing=1（#83，验证目录非标准布局所致）
@@ -35,17 +31,14 @@ SHA256 C23BD17DA23EA068D8D169F6F6401B86B5BC66875B113EF5B32F9B93F5D654BA）
 
 三、分发载荷一致性
 ------------------
-  tools/pkg 与 macos-arm64/tools/pkg 两份 plugin-copy 均为 npm pack 的 1.8.13 内容（440 文件）。
-  两份 dsh-purge-community-1.8.13.tgz 字节一致，SHA256 C23BD17D...；
-  旧的 1.7.22 tgz 已从两份 tools/pkg 移除。
+  tools/pkg 与 macos-arm64/tools/pkg 两份 plugin-copy 均为 npm pack 的 1.9.5 内容（479 文件）。
+  两份 dsh-purge-community-1.9.5.tgz 字节一致，SHA256 B09CBC40...；
+  旧的 1.8.13 tgz 已从两份 tools/pkg 移除。
   tgz 内 package/lib/patches/new-tools.mjs 与 plugin-copy 一致（#72 两个锚点）。
 
 四、历史要点
 ------------
-  2026-12-16  v9：插件 1.7.22 适配 DSH 0.3.0-rc.2（#13/#40/#55 锚点改写，其余可选补丁
-                  settleWhenAbsent）；Windows 真机 applied=70/8/soft=15/failed=0。
-  2026-12-18  macOS 真机（M1 Pro / macOS 15.7.9 / DSH 0.3.0-rc.2）安装成功：
-                  purge_status 运行入口指向解包目录；补丁 63/72 applied、0 pending；
-                  9 项跳过中只有 #72（optional）与 Windows 不同 -> 促成上述锚点修复。
+  2026-12-18  v10：插件 1.8.13 适配 DSH 0.3.0-rc.4；#72 补 0.3.0-rc.2+/rc.4 新锚点。
+  2026-12-16  v9：插件 1.7.22 适配 0.3.0-rc.2；macOS 真机首跑与自检问题陆续修复（v1.7.23~v1.7.25）。
   2026-11-20  v8：0.2.2-rc.5 适配；.bat/.txt 全部改 ANSI(GBK)+CRLF，修掉 cmd 936 吞字。
   更早版本（v1~v7）验证记录见项目仓库历史。

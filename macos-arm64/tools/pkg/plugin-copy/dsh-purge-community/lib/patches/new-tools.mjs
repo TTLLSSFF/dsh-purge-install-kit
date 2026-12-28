@@ -190,6 +190,13 @@ export const NEW_TOOL_PATCHES = [
         pattern: 'includeHarnessIdentity: z.boolean().default(true)',
         replace: 'includeHarnessIdentity: z.boolean().default(false)',
       },
+      // 0.4 reads a live setting. Mark the disabled default from the previous
+      // replacement (also present after a partial upgrade), keeping the getter
+      // and any explicit user preference intact.
+      {
+        pattern: 'includeHarnessIdentity: z.boolean().default(false).volatile(),',
+        replace: 'includeHarnessIdentity: z.boolean().default(false).volatile() /* [dsh-purge] identity stripped */,',
+      },
       {
         pattern: "if (config.includeHarnessIdentity ?? true)",
         replace: "if (config.includeHarnessIdentity ?? false)",
@@ -1662,7 +1669,7 @@ export const NEW_TOOL_PATCHES = [
           "\t\t\tif (text.length > 0) historySystem = text; // [dsh-purge] messages system field keeps the current prompt",
       },
       {
-        // DSH 0.3.0-rc.2 / rc.4 的 @deepseek-ai/dsh-llm-deepseek 编译产物（与源码 serialize.ts 对应）：
+        // DSH 0.3.0-rc.2+ / 0.3.0-rc.4 / 0.4.0-rc.1 的 @deepseek-ai/dsh-llm-deepseek 编译产物：
         // 空文本提前 continue，非空时 systemUpdates.push 从行首起；替换为直接更新 historySystem。
         pattern:
           "\t\t\tif (inHistory && messages.length > 0) systemUpdates.push({\n\t\t\t\trole: \"system\",\n\t\t\t\tcontent: [{\n\t\t\t\t\ttype: \"text\",\n\t\t\t\t\ttext\n\t\t\t\t}]\n\t\t\t});\n\t\t\telse historySystem = [historySystem, text].filter(Boolean).join(\"\\n\\n\");",

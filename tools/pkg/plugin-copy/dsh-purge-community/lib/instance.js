@@ -24,6 +24,29 @@ function profileName(name) {
     throw Error("profile 名称无效");
   return name;
 }
+// A bundled CLI can launch Web inside Electron. This only establishes the
+// active profile. It never makes the enclosing desktop a Web write target.
+export function bundledWebEntry({argv = process.argv, reader = fs} = {}) {
+  const script = argv[1];
+  if (argv[2] !== "web" || !script || !path.isAbsolute(script) ||
+      !/[\\/]dsh-desktop-host[\\/]lib[\\/]cli\.js$/.test(script)) return null;
+  const scope = path.resolve(script, "../../..");
+  const resources = desktopResourcesForHost(scope);
+  if (!resources) return null;
+  const archive = path.join(resources, "app.asar");
+  if (path.relative(archive, scope).split(path.sep)[0] !== "..") {
+    const evidence = sealedHostEvidence(resources, script);
+    if (evidence?.webEntry === script)
+      return {resources, archive, backups:evidence.backups, host:path.join(archive, evidence.relative)};
+  } else {
+    const pkg = packageAbove(script, reader);
+    if (pkg?.meta.name === "@deepseek-ai/dsh-desktop-host" &&
+        !path.relative(pkg.root, path.join(scope, "dsh-desktop-host")) &&
+        reader.statSync(script).isFile()) return {resources, host:scope};
+  }
+  throw Error("无法核实桌面版 Web 启动入口，请核对安装目录。");
+}
+
 export function resolveProfile(home, options = {}) {
   const {
     env = process.env,
@@ -36,10 +59,14 @@ export function resolveProfile(home, options = {}) {
     path.join(canonical(home, reader), "profiles"),
     reader,
   );
+  const web = !profile && bundledWebEntry({argv, reader});
   const select = (value, source, isPath = false) => {
     const dir = isPath
       ? path.resolve(value)
       : path.join(root, profileName(value));
+    if (web && (path.relative(path.join(root, "web"), canonical(dir, reader)) ||
+                (env.DSH_PROFILE && env.DSH_PROFILE !== "web")))
+      throw Error("桌面版 Web 启动入口与指定的 profile 不一致，未选择其他实例。");
     if (!directory(dir, reader))
       throw Error(`未找到 ${source} 指定的 profile：${dir}`);
     return {
@@ -91,6 +118,7 @@ export function resolveProfile(home, options = {}) {
   // The official npm CLI also accepts `dsh web` / `dsh <custom-profile>`.
   // Only trust this positional argument at a verified DSH entry, never at an
   // arbitrary plugin script whose first argument may be a maintenance command.
+  if (web) return select("web", "桌面版 Web 启动入口");
   const shorthand = argv[2];
   const launch = packageAbove(argv[1], reader);
   const launchBin = typeof launch?.meta.bin === "string" ? launch.meta.bin : launch?.meta.bin?.dsh;
@@ -224,6 +252,26 @@ export function normalizeHostBase(base, reader = fs) {
   return start;
 }
 
+export function desktopHostEntry(argv, reader = fs) {
+  // Packaged Desktop puts runtime flags before its entry. Only accept a
+  // verified main script, never a path passed as an application's argument.
+  if (argv[1]?.startsWith("-")) {
+    let index = 1;
+    while (/^(?:--expose-internals|--max-http-header-size=\d+)$/.test(argv[index])) index++;
+    const entry = argv[index];
+    if (!entry || !path.isAbsolute(entry) ||
+        !/[\\/]dsh-desktop-host[\\/]lib[\\/]index\.js$/.test(entry)) return "";
+    const pkg = packageAbove(entry, reader);
+    if (pkg?.meta.name !== "@deepseek-ai/dsh-desktop-host" ||
+        !desktopResourcesForHost(installationOf(pkg)) ||
+        canonical(entry, reader) !== path.join(pkg.root, "lib", "index.js")) return "";
+    try { if (!reader.statSync(entry).isFile()) return ""; }
+    catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return ""; throw error; }
+    return entry;
+  }
+  return "";
+}
+
 export function currentHost(options = {}) {
   const { env = process.env, argv = process.argv, reader = fs } = options;
   if (options.aiBase) return canonical(options.aiBase, reader);
@@ -249,22 +297,12 @@ export function currentHost(options = {}) {
     }
     return "";
   }
-  // Packaged Desktop puts runtime flags before its entry. Only accept a
-  // verified main script, never a path passed as an application's argument.
   if (argv[1]?.startsWith("-")) {
-    let index = 1;
-    while (/^(?:--expose-internals|--max-http-header-size=\d+)$/.test(argv[index])) index++;
-    const entry = argv[index];
-    if (!entry || !path.isAbsolute(entry) ||
-        !/[\\/]dsh-desktop-host[\\/]lib[\\/]index\.js$/.test(entry)) return "";
-    const pkg = packageAbove(entry, reader);
-    if (pkg?.meta.name !== "@deepseek-ai/dsh-desktop-host" ||
-        !desktopResourcesForHost(installationOf(pkg)) ||
-        canonical(entry, reader) !== path.join(pkg.root, "lib", "index.js")) return "";
-    try { if (!reader.statSync(entry).isFile()) return ""; }
-    catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return ""; throw error; }
-    return installationOf(pkg);
+    const entry = desktopHostEntry(argv, reader);
+    return entry ? installationOf(packageAbove(entry, reader)) : "";
   }
+  const web = bundledWebEntry({argv, reader});
+  if (web) return web.host;
   const running = packageAbove(argv[1], reader);
   return running ? installationOf(running) : "";
 }
@@ -433,8 +471,12 @@ export function diagnosticHost(options = {}) {
   // A sealed shell may expose a flat scope with only native tools. Prefer
   // the actual component root confirmed by this archive's package metadata.
   // Never replace a partial physical extraction, or use the native sidecar.
-  if (archive[2] === "node_modules/@deepseek-ai" &&
-      !directory(roots[0],reader) && !directory(path.join(selected,"dsh-agent-instructions"),options.reader || fs)) {
+  const virtual = options.reader || fs;
+  const sidecar = path.join(roots[1], archive[2]);
+  const nativeOnly = directory(roots[1], reader) && !["dsh-agent-instructions","dsh-agent-loop","dsh-system-prompt"]
+    .some(name => directory(path.join(sidecar,name), reader));
+  if ((archive[2] === "node_modules/@deepseek-ai" || nativeOnly) &&
+      !directory(roots[0],reader) && !directory(path.join(selected,"dsh-agent-instructions"),virtual)) {
     let missing = false;
     try { (reader.lstatSync || reader.statSync).call(reader,roots[0]); }
     catch (error) { if (error.code === "ENOENT") missing = true; else throw error; }
@@ -442,7 +484,7 @@ export function diagnosticHost(options = {}) {
       const evidence = sealedHostEvidence(archive[1]);
       if (evidence) {
         const inside = path.join(archive[1],"app.asar",evidence.relative);
-        return probeAiBase(inside,options.reader || fs).usable ? inside : path.join(roots[0],evidence.relative);
+        return probeAiBase(inside,virtual).usable ? inside : path.join(roots[0],evidence.relative);
       }
     }
   }

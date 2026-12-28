@@ -4,10 +4,10 @@
 
 | 文件 | 大小（本地构建） | SHA256（本地构建；CI 侧以 Release 的 SHA256SUMS.txt 为准） |
 |---|---|---|
-| `dsh-purge-install-kit-macos-arm64.zip` | 9,849,658 B | `697a8aeefad68d8d5f63f58fb461d0619bb26b9f9a54b03da37b37ed848dc4e4` |
-| `dsh-purge-install-kit-macos-arm64.tar.gz` | 9,174,720 B | `96d1e7707b4d87a56eb679abec2e38b807adafcf53089e81082edf8a17507820` |
+| `dsh-purge-install-kit-macos-arm64.zip` | 10,672,384 B | `56e4d438d2e874d6a5c41adfd2bd6399e0edf453f47341608554f9eb6b450f4c` |
+| `dsh-purge-install-kit-macos-arm64.tar.gz` | 9,973,775 B | `637d9bb2cfbb973d0d7210279f9a09b3604d1ed158fa4cd2c9f131cfd23817d6` |
 
-源目录：`macos-arm64/`（1126 条目）。重打：`python tools/pack-macos.py`。
+源目录：`macos-arm64/`（1165 条目）。重打：`python tools/pack-macos.py`。
 
 ## 包内结构
 
@@ -27,7 +27,7 @@ dsh-purge-install-kit-macos-arm64/
     apply-driver.mjs      解包 asar + 打补丁（mac 适配版）
     register-bundle.mjs / unregister-bundle.mjs
     pkg/
-      dsh-purge-community-1.8.13.tgz
+      dsh-purge-community-1.9.5.tgz
       plugin-copy/{dsh-purge-community,yaml}
       runtime-min/primary-runtime/dependencies/pnpm   （纯 JS，仅 pnpm）
 ```
@@ -107,4 +107,10 @@ chmod +x *.command tools/*.sh            # zip 丢权限时兜底
 - 修 #72 `MESSAGES_SYSTEM_CURRENT`：0.3.0-rc.2 与 rc.4 的 `@deepseek-ai/dsh-llm-deepseek/lib/index.js` 已是新结构（`if (text.length === 0) continue;` + `systemUpdates.push` + `else historySystem = [...].join("\n\n")`），旧锚点（`return unsupported("empty in-history system update")`）在 Mac 与 Windows 上都不再匹配（Mac 干净宿主显示 skipped）。在 #72 的 replacements 里**保留旧锚点并新增 0.3.0 新锚点**，替换为同一 marker `// [dsh-purge] messages system field keeps the current prompt`。
 - rc.4 验证（Windows x64 官方 0.3.0-rc.4 stable 安装器，sha512 与官方 feed 一致，用 7za 解出 app 并用插件 extract-asar 解包）：`compatibility()` → qualified=true / host_version=0.3.0-rc.4；未打补丁宿主 `patchDrift` → checked 73 / drifted 0 / optionalDrift 0 / chained 1(#88) / missing 1(#83，解包路径非标准布局所致)；`applyPatches` → applied=49 already=8 failed=0 soft=73，之后 #72=applied。
 - 在 `@deepseek-ai/dsh-llm-deepseek@0.3.0-rc.4` 与 `0.3.0-rc.2` 的 npm 包上分别验证：新锚点命中且替换文本正确、二次应用幂等、旧锚点仍可用；两个版本的该 `lib/index.js` 字节完全相同（sha256 `01957ea1…`）。
+
+## 2026-12-28 升级插件到 1.9.5 · 适配 DSH 0.4.0-rc.1
+
+- 载荷从 1.8.13 升级到上游 v1.9.5（479 文件、tgz 2,621,928B、sha256 `b09cbc40…`）；上游 1.9.1 起声明适配 DSH Desktop 0.4.0-rc.1（0.4.0 会话模块布局、official stable/develop 归档核对与 sidecar 校验、0.4.0-rc.1 Windows runtime 登记）。旧 1.8.13 tgz 从两份 `tools/pkg` 移除。
+- 从 GitHub 拉取 `deepseek-ai/deepseek-harness` tag `dsh-v0.4.0-rc.1` 源码（clone 在 `_dsh-work/dsh-src-040`）；`@deepseek-ai/dsh-llm-deepseek@0.4.0-rc.1` 的 `lib/index.js` 仍为 `if (text.length === 0) continue;` + `systemUpdates.push` 结构，新 #72 锚点精确命中 1 次 → 在 1.9.5 的 new-tools.mjs 上保留旧锚点并追加新锚点。
+- 0.4.0-rc.1 隔离验证（官方 Windows x64 stable 安装器 313,304,568B、sha512 与 feed 一致；7za 解包 + extract-asar）：`compatibility()` → qualified=true / host_version=0.4.0-rc.1；未打补丁 `patchDrift` → checked 73 / drifted 0 / optionalDrift 0 / chained 1(#88) / missing 1(#83 非标准布局)；`applyPatches` → applied=49 already=8 failed=0 soft=73，之后 #72=applied。
 
